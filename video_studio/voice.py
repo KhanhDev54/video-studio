@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -50,9 +51,13 @@ def _cache_put(key: str, audio: Path, words: list[Cue]) -> None:
     try:
         d = cache_dir()
         d.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(audio, d / f"{key}.mp3")
-        (d / f"{key}.json").write_text(json.dumps([[w.start, w.end, w.text] for w in words], ensure_ascii=False),
-                                       encoding="utf-8")
+        # Ghi file tạm rồi đổi tên: nhiều câu được tạo cùng lúc, không để luồng khác đọc file dở.
+        tmp = f".{os.getpid()}_{threading.get_ident()}.tmp"
+        shutil.copyfile(audio, d / f"{key}.mp3{tmp}")
+        os.replace(d / f"{key}.mp3{tmp}", d / f"{key}.mp3")
+        (d / f"{key}.json{tmp}").write_text(json.dumps([[w.start, w.end, w.text] for w in words],
+                                                       ensure_ascii=False), encoding="utf-8")
+        os.replace(d / f"{key}.json{tmp}", d / f"{key}.json")
         files = sorted(d.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
         total = sum(p.stat().st_size for p in files)
         while files and total > CACHE_LIMIT:  # dọn file cũ nhất

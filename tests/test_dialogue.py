@@ -158,6 +158,7 @@ def test_music_ducking(tmp_path, duck):
     s.output.width, s.output.height, s.output.preset = 160, 90, "ultrafast"
     s.title.enabled, s.audio.keep_original = False, False
     s.audio.music_path, s.audio.music_volume, s.audio.duck_music = str(music), 0.5, duck
+    s.audio.loudness = False  # đo mức nhạc tuyệt đối
     s.voice.volume = 0.0  # chỉ nghe nhạc để đo, lời đọc vẫn dùng làm tín hiệu hạ nhạc
     out = render_one([clip], s, tmp_path / "out.mp4", seed=1,
                      voice_track=VoiceTrack(speech, 3.5, [Cue(0, 1.5, "xin chào")]))
@@ -167,3 +168,60 @@ def test_music_ducking(tmp_path, duck):
     else:
         assert during == pytest.approx(after, abs=1.5)
     assert (tmp_path / "out.srt").is_file()
+
+
+def _integrated_lufs(path: Path) -> float:
+    import re
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-filter_complex",
+                          "ebur128", "-f", "null", "-"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace").stderr
+    return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", err)[-1])
+
+
+@pytest.mark.parametrize("loud", [True, False])
+def test_loudness_normalization(tmp_path, loud):
+    clip = tmp_path / "clip.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=160x90:d=6", "-f", "lavfi", "-i",
+            "sine=f=440:d=6", "-filter:a", "volume=0.02", "-c:v", "libx264", "-preset", "ultrafast",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(clip))
+    s = RenderSettings()
+    s.output.width, s.output.height, s.output.preset = 160, 90, "ultrafast"
+    s.title.enabled, s.subtitle.enabled = False, False
+    s.audio.original_volume, s.audio.loudness = 1.0, loud
+    s.cut.target_duration, s.cut.min_seg, s.cut.max_seg = 5, 5, 5
+    out = render_one([clip], s, tmp_path / "out.mp4", seed=1)
+    lufs = _integrated_lufs(out)
+    if loud:
+        assert lufs == pytest.approx(s.audio.loudness_target, abs=1.5)
+    else:
+        assert lufs < -30  # tiếng gốc rất nhỏ giữ nguyên
+
+
+def test_loudness_with_silent_audio(tmp_path):
+    """Video không có tiếng: bỏ qua chuẩn hoá thay vì lỗi."""
+    clip = tmp_path / "clip.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=160x90:d=3", "-c:v", "libx264", "-preset", "ultrafast",
+            "-pix_fmt", "yuv420p", str(clip))
+    s = RenderSettings()
+    s.output.width, s.output.height, s.output.preset = 160, 90, "ultrafast"
+    s.title.enabled, s.subtitle.enabled = False, False
+    s.cut.target_duration, s.cut.min_seg, s.cut.max_seg = 2, 2, 2
+    assert render_one([clip], s, tmp_path / "out.mp4", seed=1).is_file()
+
+
+def test_script_warnings_for_unknown_speaker_names():
+    script = ("[a.png]\nMèo: Chào.\nMeo: Không dấu vẫn nhận.\nMẹo: Gõ sai dấu.\nKể: Người dẫn.\n\n"
+              "Lúc 7: 30 sáng.\nchú ý: viết thường, không phải tên.\nBác Ba Phi: Ai đây?\nGhi chú:")
+    warnings = scenes.script_warnings(script, ["Mèo", "Chó"])
+    assert len(warnings) == 2
+    assert warnings[0].startswith("Cảnh 1: “Mẹo:”") and "Mèo, Chó" in warnings[0]
+    assert warnings[1].startswith("Cảnh 2: “Bác Ba Phi:”")
+    assert scenes.script_warnings(script, []) == []  # không có dàn nhân vật: không cảnh báo
+
+
+def test_check_script_reads_cast_folder(cast_dir):
+    s = RenderSettings()
+    s.scene.character_dir, s.scene.script = str(cast_dir), "Cho: Gâu.\nMeoo: Meo meo."
+    assert [w.split("”")[0] for w in scenes.check_script(s)] == ["Cảnh 1: “Meoo:"]
+    s.scene.character_dir = ""
+    assert scenes.check_script(s) == []

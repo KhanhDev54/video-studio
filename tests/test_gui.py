@@ -179,3 +179,25 @@ def test_audio_backend_without_pipewire_daemon(monkeypatch, tmp_path):
     (tmp_path / "pipewire-0").touch()
     main_window._avoid_dead_pipewire()  # có PipeWire đang chạy: để Qt tự chọn
     assert "QT_AUDIO_BACKEND" not in main_window.os.environ
+
+
+def test_scene_render_asks_about_unknown_speaker(window, monkeypatch):
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QMessageBox
+
+    cast = Path(__file__).resolve().parent.parent / "examples" / "dan_nhan_vat"
+    window.char_dir.setText(str(cast))
+    window.scene_script.setPlainText("Mèo: Chào.\nMeoo: Gõ sai.")
+    asked, started = [], []
+    monkeypatch.setattr(window, "_start", lambda *a, **k: started.append(a))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
+    window._export_scenes()
+    assert len(asked) == 1 and "Meoo" in asked[0] and not started
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    window._preview_scenes()
+    assert len(started) == 1
+    window.scene_script.setPlainText("Mèo: Chào.\nChó: Gâu.")
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("không cần hỏi"))
+    window._export_scenes()
+    assert len(started) == 2

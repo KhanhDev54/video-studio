@@ -15,7 +15,9 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Tạo nhân vật ngay trong app** (nút "Tạo nhân vật…" ở tab Hoạt hình): người nét vẽ tay (bộ Notionists, CC0: 64 kiểu tóc, 25 kiểu áo, tay, kính, râu) hoặc con vật hoạt hình; tự tô màu, vẽ đủ 9 khẩu hình và mắt nhắm.
 - Nhân vật thở nhẹ và nhún đầu khi nói (tắt được).
 - Ảnh bìa YouTube (thumbnail) tự tạo từ cảnh đầu: tiêu đề chữ to + nhân vật.
-- Lưu đệm giọng đọc trong `~/.video_studio/tts_cache`: câu không đổi thì không gọi Edge TTS lại (preview nhanh hơn).
+- Lưu đệm giọng đọc trong `~/.video_studio/tts_cache`: câu không đổi thì không gọi Edge TTS lại (preview nhanh hơn); các câu mới được tạo 4 câu cùng lúc.
+- Cân bằng âm lượng cả video (EBU R128, `loudnorm` 2 lượt) về mức mục tiêu, mặc định -14 LUFS; chỉnh hoặc tắt ở tab Âm thanh.
+- Trước khi dựng hoạt hình, app báo những dòng `Tên: lời` có tên không khớp nhân vật nào (thường do gõ sai) và hỏi có tiếp tục không.
 - Tự hạ nhạc nền khi có lời đọc; xuất kèm file phụ đề `.srt` để tải lên YouTube; xuất thêm bản Shorts 9:16 cùng lúc với bản 16:9.
 - **Nhân vật nói khớp miệng**: chọn thư mục nhân vật (thân + các hình miệng, xem `examples/nhan_vat_mau`), nhân vật đứng trong cảnh, miệng cử động theo giọng đọc và tự chớp mắt.
 - Preset lưu thành JSON trong `~/.video_studio/presets`.

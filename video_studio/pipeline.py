@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -33,7 +36,8 @@ def _noop(_f: float, _m: str) -> None:
     pass
 
 
-def _run(cmd: list[str], cancel: threading.Event | None, cwd: Path | None = None) -> None:
+def _run(cmd: list[str], cancel: threading.Event | None, cwd: Path | None = None) -> str:
+    """Chạy ffmpeg, dừng được giữa chừng. Trả về stderr (đã giải mã)."""
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=cwd,
                             creationflags=NO_WINDOW)
     while True:
@@ -45,9 +49,11 @@ def _run(cmd: list[str], cancel: threading.Event | None, cwd: Path | None = None
                 proc.kill()
                 proc.communicate()
                 raise Cancelled()
+    text = err.decode("utf-8", "replace")
     if proc.returncode != 0:
-        tail = err.decode("utf-8", "replace").strip().splitlines()[-8:]
+        tail = text.strip().splitlines()[-8:]
         raise RuntimeError("ffmpeg lỗi:\n" + "\n".join(tail))
+    return text
 
 
 def _check(cancel: threading.Event | None) -> None:
@@ -134,16 +140,47 @@ def finish_video(ffmpeg: str, work: Path, parts: list[Path], duration: float, cu
         else:
             mix.append(f"[{n}:a]volume={a.music_volume}[a{n}]")
         labels.append(f"[a{n}]")
-    graph = ";".join(
-        ["[0:v]subtitles=captions.ass[v]"] + mix
-        + [f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[a]"]
-    )
+    audio = mix + [f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[am]"]
+    level = ""
+    if a.loudness:
+        measured = _measure_loudness(ffmpeg, work, inputs, audio, duration, a.loudness_target, cancel)
+        if measured is not None:
+            level = (f"loudnorm=I={a.loudness_target}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
+                     f":measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
+                     f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
+                     f":offset={measured['target_offset']}:linear=true,aresample=48000,")
+    graph = ";".join(["[0:v]subtitles=captions.ass[v]"] + audio + [f"[am]{level}anull[a]"])
     out = work / "final.mp4"
     _run([ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph,
           "-map", "[v]", "-map", "[a]", "-t", f"{duration:.3f}",
           "-c:v", "libx264", "-preset", o.preset, "-crf", str(o.crf),
           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cancel, cwd=work)
     return out
+
+
+TRUE_PEAK = -1.5  # dBTP, chừa khoảng cho bộ mã hoá AAC
+LOUDNESS_RANGE = 11  # LU, mặc định của loudnorm
+
+
+def _measure_loudness(ffmpeg: str, work: Path, inputs: list[str], audio_graph: list[str], duration: float,
+                      target: float, cancel: threading.Event | None) -> dict | None:
+    """Lượt 1 của loudnorm: đo độ to bản trộn cuối (chỉ âm thanh, nhanh). None nếu gần như im lặng
+    (không có gì để chuẩn hoá) hoặc ffmpeg không in kết quả đo."""
+    graph = ";".join(audio_graph + [f"[am]loudnorm=I={target}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
+                                    f":print_format=json[a]"])
+    err = _run([ffmpeg, "-hide_banner", "-nostats", "-v", "info", *inputs, "-filter_complex", graph,
+                "-map", "[a]", "-t", f"{duration:.3f}", "-f", "null", "-"], cancel, cwd=work)
+    found = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", err)
+    if not found:
+        return None
+    m = json.loads(found[-1])
+    try:
+        if not math.isfinite(float(m["input_i"])) or float(m["input_i"]) < -70:
+            return None
+        float(m["input_tp"]), float(m["input_lra"]), float(m["input_thresh"]), float(m["target_offset"])
+    except (KeyError, ValueError):
+        return None
+    return m
 
 
 def write_srt(settings: RenderSettings, cues: list[captions.Cue], video: Path) -> Path | None:
