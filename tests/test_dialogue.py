@@ -56,6 +56,31 @@ def test_parse_dialogue(tmp_path):
     assert scene.speakers == ["mèo", "chó"]
 
 
+def test_speaker_names_unicode_and_without_accents(tmp_path):
+    """Kịch bản gõ bằng "Unicode tổ hợp" (tách dấu) hoặc thiếu dấu vẫn nhận đúng nhân vật."""
+    import unicodedata
+    img = tmp_path / "a.png"
+    img.write_bytes(b"")
+    nfd = unicodedata.normalize("NFD", "[a.png]\nMèo: Chào Đức.\nduc: Chào.\nMẹo: Mẹo hay.\nkể: Hết.")
+    (scene,) = scenes.parse_script(nfd, tmp_path, {"mèo", "đức"})
+    assert [(l.speaker, l.text) for l in scene.lines] == [
+        ("mèo", "Chào Đức."), ("đức", "Chào. Mẹo: Mẹo hay."), (None, "Hết.")]  # sai dấu: không đoán
+    assert all(unicodedata.is_normalized("NFC", l.text) for l in scene.lines)
+    # tên không dấu trùng với hai nhân vật: không đoán, coi là lời nối tiếp
+    (scene,) = scenes.parse_script("[a.png]\nKể: A.\nMeo: B.", tmp_path, {"mèo", "mẹo"})
+    assert [(l.speaker, l.text) for l in scene.lines] == [(None, "A. Meo: B.")]
+
+
+def test_cast_folder_name_in_decomposed_unicode(tmp_path):
+    import shutil
+    import unicodedata
+    from video_studio.character_maker import safe_folder_name
+    assert safe_folder_name(unicodedata.normalize("NFD", "Mèo Đức")) == "Mèo Đức"
+    src = Path(__file__).resolve().parent.parent / "examples" / "nhan_vat_mau"
+    shutil.copytree(src, tmp_path / unicodedata.normalize("NFD", "Mèo"))
+    assert list(load_cast(tmp_path)) == ["mèo"]
+
+
 def test_positions_and_flip():
     assert scenes._positions(1, "left", 1000) == ["40"]
     xs = scenes._positions(3, "right", 1000)

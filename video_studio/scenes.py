@@ -20,6 +20,7 @@ import re
 import shutil
 import tempfile
 import threading
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -62,15 +63,36 @@ def find_images(folder: str | Path) -> list[Path]:
     return sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in IMAGE_EXTS and p.is_file())
 
 
+def _plain(name: str) -> str:
+    """Bỏ dấu tiếng Việt để nhận cả khi kịch bản gõ thiếu dấu ("Meo:" cho nhân vật "Mèo")."""
+    s = unicodedata.normalize("NFD", name.replace("đ", "d").replace("Đ", "D"))
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+def _speaker_lookup(speakers: set[str]) -> dict[str, str | None]:
+    """Tên trong kịch bản -> khoá nhân vật (None = người dẫn chuyện). Tên không dấu chỉ được
+    nhận khi nó trỏ tới đúng một nhân vật."""
+    table: dict[str, str | None] = {t: None for t in NARRATOR_TAGS}
+    plain: dict[str, set[str]] = {}
+    for key in speakers:
+        plain.setdefault(_plain(key), set()).add(key)
+    for p, keys in plain.items():
+        if len(keys) == 1 and p not in table:
+            table[p] = next(iter(keys))
+    table.update({k: k for k in speakers})
+    return table
+
+
 def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
     lines: list[Line] = []
+    lookup = _speaker_lookup(speakers)
     for row in (r.strip() for r in raw):
         if not row:
             continue
         m = _SPEAKER.match(row)
-        name = m.group(1).strip().lower() if m else None
-        if m and (name in speakers or name in NARRATOR_TAGS):
-            lines.append(Line(name if name in speakers else None, m.group(2).strip()))
+        name = lipsync.speaker_key(m.group(1)) if m else None
+        if m and name in lookup:
+            lines.append(Line(lookup[name], m.group(2).strip()))
         elif lines:  # dòng nối tiếp lời của người đang nói
             lines[-1] = Line(lines[-1].speaker, f"{lines[-1].text} {row}".strip())
         else:
@@ -81,7 +103,8 @@ def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
 def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | frozenset = frozenset()
                  ) -> list[Scene]:
     """`speakers`: tên nhân vật (viết thường) được nhận là người nói trong dòng "Tên: lời"."""
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", script.replace("\r\n", "\n")) if b.strip()]
+    script = unicodedata.normalize("NFC", script.replace("\r\n", "\n"))
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", script) if b.strip()]
     if not blocks:
         raise ValueError("Kịch bản trống. Mỗi cảnh là một đoạn, các cảnh cách nhau bởi một dòng trống.")
     folder = Path(image_dir) if str(image_dir).strip() else None
@@ -106,7 +129,7 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             image = scenes[-1].image
         else:
             raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] ở dòng đầu hoặc chọn thư mục ảnh.")
-        scenes.append(Scene(_parse_lines(lines, set(speakers)), image))
+        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}), image))
     return scenes
 
 
