@@ -71,6 +71,8 @@ class AudioSettings:
     music_path: str = ""
     music_volume: float = 0.15
     duck_music: bool = True  # tự hạ nhạc nền khi có lời đọc
+    loudness: bool = True  # chuẩn hoá độ to cả video (EBU R128, 2 lượt loudnorm)
+    loudness_target: float = -14.0  # LUFS; mức hay dùng cho video đăng mạng
 
 
 @dataclass

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..media import VIDEO_EXTS, find_videos
 from ..pipeline import Cancelled, render_batch, render_one
-from ..scenes import render_scenes
+from ..scenes import check_script, render_scenes
 from ..settings import PresetStore, RenderSettings
 from ..voice import VIETNAMESE_VOICES
 
@@ -338,6 +338,13 @@ class MainWindow(QMainWindow):
         f.addRow("Âm lượng nhạc", self.music_volume)
         self.duck_music = QCheckBox("Tự hạ nhạc nền khi có lời đọc")
         f.addRow(self.duck_music)
+        self.loudness = QCheckBox("Cân bằng âm lượng cả video")
+        self.loudness.setToolTip("Chuẩn hoá độ to theo EBU R128 (2 lượt loudnorm của FFmpeg)")
+        self.loudness_target = _spin(-30, -8, -14, 1, 0)
+        self.loudness_target.setSuffix(" LUFS")
+        f.addRow(self.loudness)
+        f.addRow("Độ to mục tiêu", self.loudness_target)
+        self.loudness.toggled.connect(self.loudness_target.setEnabled)
         tabs.addTab(t, "Âm thanh")
 
         # Hoạt hình theo cảnh
@@ -477,6 +484,8 @@ class MainWindow(QMainWindow):
         s.audio.music_path = self.music_path.text().strip()
         s.audio.music_volume = self.music_volume.value()
         s.audio.duck_music = self.duck_music.isChecked()
+        s.audio.loudness = self.loudness.isChecked()
+        s.audio.loudness_target = self.loudness_target.value()
         s.scene.script = self.scene_script.toPlainText()
         s.scene.image_dir = self.scene_dir.text().strip()
         s.scene.seconds_per_scene = self.scene_seconds.value()
@@ -537,6 +546,9 @@ class MainWindow(QMainWindow):
         self.music_path.setText(s.audio.music_path)
         self.music_volume.setValue(s.audio.music_volume)
         self.duck_music.setChecked(s.audio.duck_music)
+        self.loudness.setChecked(s.audio.loudness)
+        self.loudness_target.setValue(s.audio.loudness_target)
+        self.loudness_target.setEnabled(s.audio.loudness)
         self.scene_script.setPlainText(s.scene.script)
         self.scene_dir.setText(s.scene.image_dir)
         self.scene_seconds.setValue(s.scene.seconds_per_scene)
@@ -737,8 +749,21 @@ class MainWindow(QMainWindow):
 
         self._start(job, self._play_preview)
 
+    def _script_ok(self, s: RenderSettings) -> bool:
+        """Hỏi lại khi kịch bản có dòng "Tên: lời" mà tên không khớp nhân vật nào."""
+        warnings = check_script(s)
+        if not warnings:
+            return True
+        more = f"\n… và {len(warnings) - 8} dòng khác." if len(warnings) > 8 else ""
+        answer = QMessageBox.question(
+            self, "Kiểm tra kịch bản",
+            "Có thể bạn gõ sai tên nhân vật:\n\n" + "\n".join(warnings[:8]) + more + "\n\nVẫn tiếp tục dựng?")
+        return answer == QMessageBox.StandardButton.Yes
+
     def _preview_scenes(self):
         s = self._preview_settings()
+        if not self._script_ok(s):
+            return
         out = self.preview_dir / f"scenes_{os.getpid()}_{id(s)}.mp4"
 
         def job(progress, cancel):
@@ -748,6 +773,8 @@ class MainWindow(QMainWindow):
 
     def _export_scenes(self):
         s = self.collect_settings()
+        if not self._script_ok(s):
+            return
         out_dir = Path(self.out_dir.text())
         base = self.base_name.text().strip() or "video"
         out, i = out_dir / f"{base}_hoathinh.mp4", 2

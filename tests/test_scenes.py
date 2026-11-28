@@ -84,6 +84,43 @@ def test_render_scenes_with_tts_timing(image_dir, tmp_path, monkeypatch):
     assert starts[0] == 0 and 1.4 < starts[-1] < 1.7  # cảnh 2 bắt đầu sau ~1.5 s
 
 
+def test_tts_runs_lines_in_parallel_and_stops_on_error(image_dir, tmp_path, monkeypatch):
+    import threading
+    import time
+    lock, state = threading.Lock(), {"now": 0, "max": 0}
+
+    def fake_tts(text, _voice, _rate, out_path, retries=2, **_kw):
+        with lock:
+            state["now"] += 1
+            state["max"] = max(state["max"], state["now"])
+        time.sleep(0.2)
+        with lock:
+            state["now"] -= 1
+        if text == "Hỏng.":
+            raise voice.VoiceError("mất mạng")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=duration=0.3",
+                        "-c:a", "libmp3lame", str(out_path)], check=True)
+        return [Cue(0, 0.3, text)]
+
+    monkeypatch.setattr(voice, "synthesize", fake_tts)
+    s = _settings(image_dir, "\n\n".join(f"Câu {i}." for i in range(6)))
+    s.voice.enabled = True
+    assert scenes.render_scenes(s, tmp_path / "ok.mp4").is_file()
+    assert state["max"] > 1
+    s.scene.script = "Một.\n\nHỏng.\n\nBa."
+    with pytest.raises(voice.VoiceError, match="mất mạng"):
+        scenes.render_scenes(s, tmp_path / "loi.mp4")
+
+
+def test_tts_cache_is_written_atomically(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSTUDIO_CACHE_DIR", str(tmp_path / "cache"))
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"abc")
+    voice._cache_put("k", audio, [Cue(0, 1, "a")])
+    assert sorted(p.name for p in (tmp_path / "cache").iterdir()) == ["k.json", "k.mp3"]
+    assert voice._cache_get("k", tmp_path / "b.mp3") == [Cue(0, 1, "a")]
+
+
 def test_motion_filters_are_valid(image_dir, tmp_path):
     for motion in (*scenes.MOTIONS, "none"):
         vf = scenes._motion_filter(motion, 160, 90, 10, 10, 0.2)

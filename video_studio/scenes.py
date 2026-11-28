@@ -20,6 +20,7 @@ import re
 import shutil
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 MOTIONS = ("zoom_in", "pan_right", "zoom_out", "pan_left")
 NARRATOR_TAGS = {"kể", "dẫn truyện", "người kể", "người dẫn chuyện"}
 LINE_GAP = 0.25  # nghỉ giữa hai câu thoại, giây
+TTS_WORKERS = 4  # số câu tạo giọng cùng lúc (Edge TTS chạy trên mạng, chủ yếu là chờ)
 _IMAGE_TAG = re.compile(r"^\s*\[(.+?)\]\s*$")
 _SPEAKER = re.compile(r"^\s*([^:：]{1,30})\s*[:：]\s*(.*)$")
 
@@ -131,6 +133,42 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] ở dòng đầu hoặc chọn thư mục ảnh.")
         scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}), image))
     return scenes
+
+
+def script_warnings(script: str, cast_names: list[str]) -> list[str]:
+    """Dòng trông như "Tên: lời" nhưng tên không khớp nhân vật nào trong dàn (thường do gõ sai).
+    Không chặn việc dựng: dòng đó vẫn được đọc nguyên văn như lời nối tiếp."""
+    if not cast_names:
+        return []
+    lookup = _speaker_lookup({lipsync.speaker_key(n) for n in cast_names})
+    script = unicodedata.normalize("NFC", script.replace("\r\n", "\n"))
+    blocks = [b for b in re.split(r"\n\s*\n", script) if b.strip()]
+    out: list[str] = []
+    for n, block in enumerate(blocks, 1):
+        for row in block.splitlines():
+            m = _SPEAKER.match(row)
+            if not m or not m.group(2).strip() or _IMAGE_TAG.match(row):
+                continue
+            raw = m.group(1).strip()
+            words = raw.split()
+            if (lipsync.speaker_key(raw) in lookup or not 1 <= len(words) <= 3 or not raw[0].isupper()
+                    or any(c.isdigit() for c in raw)):
+                continue
+            out.append(f"Cảnh {n}: “{raw}:” không khớp nhân vật nào ({', '.join(cast_names)}), "
+                       "dòng này sẽ được đọc nguyên văn.")
+    return out
+
+
+def check_script(settings: RenderSettings) -> list[str]:
+    """Cảnh báo về kịch bản trước khi dựng (xem script_warnings). Lỗi thật để render_scenes báo."""
+    folder = Path(settings.scene.character_dir) if settings.scene.character_dir.strip() else None
+    if folder is None or not folder.is_dir() or (folder / "body.png").is_file():
+        return []
+    try:
+        names = [m.name for m in lipsync.load_cast(folder).values()]
+    except (OSError, ValueError):
+        return []
+    return script_warnings(settings.scene.script, names)
 
 
 def _motion_filter(motion: str, w: int, h: int, fps: int, frames: int, zoom: float) -> str:
@@ -278,6 +316,33 @@ def _make_thumbnail(ffmpeg: str, first: Scene, narrator: lipsync.Character | Non
                                     settings.title, pose, size)
 
 
+def _synthesize_all(scenes: list[Scene], cast: dict[str, lipsync.CastMember], settings: RenderSettings,
+                    work: Path, progress: Progress, cancel: threading.Event | None
+                    ) -> dict[tuple[int, int], tuple[Path, list[captions.Cue], float]]:
+    """Tạo giọng cho mọi câu thoại, vài câu cùng lúc. Trả về (cảnh, câu) -> (file, mốc từ, độ dài)."""
+    jobs = [(n, k, line) for n, scene in enumerate(scenes) for k, line in enumerate(scene.lines)]
+
+    def one(n: int, k: int, line: Line):
+        _check(cancel)
+        name, rate, pitch, _vol = _voice_for(line, cast, settings)
+        path = work / f"line_{n:03d}_{k:02d}.mp3"
+        words = voice.synthesize(line.text, name, rate, path, pitch=pitch)
+        return path, words, probe(path).duration
+
+    out: dict[tuple[int, int], tuple[Path, list[captions.Cue], float]] = {}
+    if not jobs:
+        return out
+    pool = ThreadPoolExecutor(max_workers=min(TTS_WORKERS, len(jobs)))
+    try:
+        futures = {pool.submit(one, n, k, line): (n, k) for n, k, line in jobs}
+        for done, fut in enumerate(as_completed(futures), 1):
+            out[futures[fut]] = fut.result()  # lỗi của một câu (vd. mất mạng) dừng cả lượt dựng
+            progress(0.25 * done / len(jobs), f"Tạo giọng đọc {done}/{len(jobs)}")
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    return out
+
+
 def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: Progress = _noop,
                   cancel: threading.Event | None = None) -> Path:
     """Dựng video hoạt hình từ settings.scene. Voice (nếu bật) đọc riêng từng câu với giọng của
@@ -309,9 +374,11 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         parts: list[Path] = []
         cues: list[captions.Cue] = []
         t = 0.0
+        voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
         for n, scene in enumerate(scenes):
             _check(cancel)
-            progress(0.85 * n / len(scenes), f"Cảnh {n + 1}/{len(scenes)}")
+            progress((0.25 if use_tts else 0) + (0.6 if use_tts else 0.85) * n / len(scenes),
+                     f"Cảnh {n + 1}/{len(scenes)}")
             # 1. Lời thoại: mỗi câu một file, đặt nối tiếp nhau với khoảng nghỉ LINE_GAP.
             spoken: list[_SpokenLine] = []
             pos = 0.0
@@ -319,10 +386,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             for k, line in enumerate(scene.lines):
                 sp = _SpokenLine(line, pos)
                 if use_tts:
-                    name, rate, pitch, _vol = _voice_for(line, cast, settings)
-                    sp.path = work / f"line_{n:03d}_{k:02d}.mp3"
-                    sp.words = voice.synthesize(line.text, name, rate, sp.path, pitch=pitch)
-                    sp.duration = probe(sp.path).duration
+                    sp.path, sp.words, sp.duration = voiced[n, k]
                     line_cues = captions.group_words(sp.words, settings.subtitle.max_words)
                 else:
                     sp.duration = per_line
