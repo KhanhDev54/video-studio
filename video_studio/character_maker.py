@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -320,7 +321,8 @@ def preview(s: CharacterSpec, mouth: str = "X", blink: bool = False) -> QImage:
 # ---------- lưu ----------
 
 def safe_folder_name(name: str) -> str:
-    safe = "".join(c for c in name if c.isalnum() or c in " -_").strip()
+    # NFC trước: ở dạng tách dấu, dấu thanh là ký tự riêng (không phải chữ) và sẽ bị lọc mất
+    safe = "".join(c for c in unicodedata.normalize("NFC", name) if c.isalnum() or c in " -_").strip()
     if not safe:
         raise ValueError("Tên nhân vật không hợp lệ")
     if safe.upper() in _WINDOWS_RESERVED:

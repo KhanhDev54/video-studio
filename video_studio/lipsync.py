@@ -22,6 +22,7 @@ import random
 import shutil
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -228,6 +229,12 @@ class CastMember:
     faces: str | None = None
 
 
+def speaker_key(name: str) -> str:
+    """Khoá so tên nhân vật: chuẩn Unicode NFC (bộ gõ "Unicode tổ hợp" và tên file trên macOS
+    dùng dạng tách dấu), bỏ khoảng trắng thừa, viết thường."""
+    return unicodedata.normalize("NFC", " ".join(name.split())).lower()
+
+
 def load_cast(folder: str | Path) -> dict[str, CastMember]:
     """Thư mục con có body.png -> một nhân vật, tên = tên thư mục. Khoá trả về viết thường."""
     cast: dict[str, CastMember] = {}
@@ -240,7 +247,7 @@ def load_cast(folder: str | Path) -> dict[str, CastMember]:
                 cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
             except json.JSONDecodeError as e:
                 raise ValueError(f"File {cfg_path} sai định dạng JSON: {e}") from e
-        cast[sub.name.lower()] = CastMember(
+        cast[speaker_key(sub.name)] = CastMember(
             name=sub.name, character=Character.load(sub), voice=cfg.get("voice"), rate=cfg.get("rate"),
             pitch=cfg.get("pitch"), volume=float(cfg.get("volume", 1.0)), faces=cfg.get("faces"))
     return cast
