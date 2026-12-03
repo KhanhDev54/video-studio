@@ -20,6 +20,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - Trước khi dựng hoạt hình, app báo những dòng `Tên: lời` có tên không khớp nhân vật nào (thường do gõ sai) và hỏi có tiếp tục không.
 - Tự hạ nhạc nền khi có lời đọc; xuất kèm file phụ đề `.srt` để tải lên YouTube; xuất thêm bản Shorts 9:16 cùng lúc với bản 16:9.
 - **Nhân vật nói khớp miệng**: chọn thư mục nhân vật (thân + các hình miệng, xem `examples/nhan_vat_mau`), nhân vật đứng trong cảnh, miệng cử động theo giọng đọc và tự chớp mắt.
+- **Bỏ khoảng lặng** cho video người nói (tab Cắt ghép): giữ nguyên thứ tự, cắt các chỗ im lặng dài hơn mức đặt, chừa một chút trước/sau mỗi câu. Dùng bộ lọc `silencedetect` của FFmpeg (ý tưởng từ auto-editor, không cài thêm gì).
 - Preset lưu thành JSON trong `~/.video_studio/presets`.
 - Xuất hàng loạt N phiên bản (mỗi bản một cách cắt khác), có nút dừng và preview nhanh độ phân giải thấp.
 

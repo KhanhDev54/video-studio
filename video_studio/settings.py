@@ -15,6 +15,11 @@ class CutSettings:
     target_duration: float = 30.0  # bị ghi đè bởi độ dài voice nếu có voice
     shuffle_clips: bool = True
     shuffle_segments: bool = True
+    # Bỏ khoảng lặng (footage có người nói): giữ phần có tiếng theo đúng thứ tự, bỏ qua các ô trên
+    remove_silence: bool = False
+    silence_db: float = -35.0  # dưới mức này coi là im lặng
+    min_silence: float = 0.5  # chỉ cắt khoảng lặng dài hơn, giây
+    silence_padding: float = 0.15  # giữ lại trước/sau mỗi câu, giây
 
 
 @dataclass

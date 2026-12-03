@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import captions, voice
+from . import captions, silence, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
 from .settings import RenderSettings
@@ -90,6 +90,14 @@ def _video_filter(settings: RenderSettings) -> str:
     return f"{fit},fps={o.fps},setsar=1,format=yuv420p"
 
 
+CUT_FADE = 0.03  # giây; mờ âm thật ngắn ở hai đầu mỗi đoạn để chỗ cắt không bị "lụp bụp"
+
+
+def _edge_fades(duration: float) -> str:
+    d = min(CUT_FADE, duration / 4)
+    return f"afade=t=in:d={d:.3f},afade=t=out:st={max(0.0, duration - d):.3f}:d={d:.3f}"
+
+
 def _render_segment(ffmpeg: str, seg: Segment, has_audio: bool, settings: RenderSettings,
                     out: Path, cancel: threading.Event | None) -> None:
     o = settings.output
@@ -99,7 +107,7 @@ def _render_segment(ffmpeg: str, seg: Segment, has_audio: bool, settings: Render
         cmd += ["-f", "lavfi", "-t", f"{seg.duration:.3f}", "-i", "anullsrc=r=44100:cl=stereo"]
     cmd += ["-map", "0:v:0", "-map", "0:a:0" if use_original else "1:a:0",
             "-vf", _video_filter(settings),
-            "-af", "aresample=44100,aformat=channel_layouts=stereo",
+            "-af", f"aresample=44100,aformat=channel_layouts=stereo,{_edge_fades(seg.duration)}",
             "-c:v", "libx264", "-preset", o.preset, "-crf", str(o.crf),
             "-c:a", "aac", "-b:a", "128k", "-shortest", str(out)]
     _run(cmd, cancel)
@@ -191,6 +199,25 @@ def write_srt(settings: RenderSettings, cues: list[captions.Cue], video: Path) -
     return srt
 
 
+def _speech_segments(ffmpeg: str, infos: dict, settings: RenderSettings,
+                     cancel: threading.Event | None) -> list[Segment]:
+    """Chế độ bỏ khoảng lặng: mọi clip theo thứ tự đã chọn, chỉ giữ phần có tiếng.
+    Clip không có âm thanh được giữ nguyên."""
+    c = settings.cut
+    segments: list[Segment] = []
+    for path, info in infos.items():
+        _check(cancel)
+        if not info.has_audio:
+            segments.append(Segment(path, 0.0, round(info.duration, 3)))
+            continue
+        quiet = silence.detect_silences(ffmpeg, path, c.silence_db, c.min_silence, cancel)
+        segments += [Segment(path, a, d) for a, d in silence.speech_spans(info.duration, quiet, c.silence_padding)]
+    if not segments:
+        raise ValueError("Không còn đoạn nào có tiếng sau khi bỏ khoảng lặng. "
+                         "Thử hạ ngưỡng im lặng (vd. -45 dB).")
+    return segments
+
+
 def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str | Path, *,
                seed: int | None = None, voice_track: VoiceTrack | None = None,
                progress: Progress = _noop, cancel: threading.Event | None = None) -> Path:
@@ -216,7 +243,11 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
             target = settings.cut.target_duration
             cues = []
 
-        segments = plan_segments([(p, i.duration) for p, i in infos.items()], settings.cut, target, seed)
+        if settings.cut.remove_silence:
+            progress(0.06, "Tìm khoảng lặng")
+            segments = _speech_segments(ffmpeg, infos, settings, cancel)
+        else:
+            segments = plan_segments([(p, i.duration) for p, i in infos.items()], settings.cut, target, seed)
         parts: list[Path] = []
         for n, seg in enumerate(segments):
             _check(cancel)
