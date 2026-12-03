@@ -238,6 +238,17 @@ class MainWindow(QMainWindow):
         f.addRow(QLabel("Khi bật voice, độ dài video theo độ dài lời đọc."))
         f.addRow(self.shuffle_clips)
         f.addRow(self.shuffle_segments)
+        self.remove_silence = QCheckBox("Bỏ khoảng lặng (video người nói: giữ thứ tự, cắt chỗ im lặng)")
+        self.silence_db = _spin(-70, -10, -35, 1, 0)
+        self.silence_db.setSuffix(" dB")
+        self.silence_db.setToolTip("Âm thanh nhỏ hơn mức này coi là im lặng. Phòng ồn thì tăng lên (vd. -30).")
+        self.min_silence = _spin(0.1, 5, 0.5, 0.1, 1)
+        self.silence_padding = _spin(0, 1, 0.15, 0.05, 2)
+        f.addRow(self.remove_silence)
+        f.addRow("Ngưỡng im lặng", self.silence_db)
+        f.addRow("Cắt khoảng lặng dài hơn (s)", self.min_silence)
+        f.addRow("Giữ thêm quanh mỗi câu (s)", self.silence_padding)
+        self.remove_silence.toggled.connect(self._update_cut_mode)
         f.addRow("Khung hình", self.ratio)
         f.addRow("Cách khớp khung", self.fit)
         tabs.addTab(t, "Cắt ghép")
@@ -456,6 +467,10 @@ class MainWindow(QMainWindow):
         s.cut.target_duration = self.target.value()
         s.cut.shuffle_clips = self.shuffle_clips.isChecked()
         s.cut.shuffle_segments = self.shuffle_segments.isChecked()
+        s.cut.remove_silence = self.remove_silence.isChecked()
+        s.cut.silence_db = self.silence_db.value()
+        s.cut.min_silence = self.min_silence.value()
+        s.cut.silence_padding = self.silence_padding.value()
         s.output.width, s.output.height = map(int, self.ratio.currentData().split("x"))
         s.output.fit = self.fit.currentData()
         s.title.enabled = self.title_on.isChecked()
@@ -510,6 +525,11 @@ class MainWindow(QMainWindow):
         self.target.setValue(s.cut.target_duration)
         self.shuffle_clips.setChecked(s.cut.shuffle_clips)
         self.shuffle_segments.setChecked(s.cut.shuffle_segments)
+        self.remove_silence.setChecked(s.cut.remove_silence)
+        self.silence_db.setValue(s.cut.silence_db)
+        self.min_silence.setValue(s.cut.min_silence)
+        self.silence_padding.setValue(s.cut.silence_padding)
+        self._update_cut_mode()
         i = self.ratio.findData(f"{s.output.width}x{s.output.height}")
         self.ratio.setCurrentIndex(max(i, 0))
         self.fit.setCurrentIndex(max(self.fit.findData(s.output.fit), 0))
@@ -584,6 +604,14 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Chọn thư mục video")
         if d:
             self._add_paths(find_videos(d))
+
+    def _update_cut_mode(self, *_):
+        """Bỏ khoảng lặng thay cho cắt ngẫu nhiên: ẩn bớt ô không còn tác dụng."""
+        on = self.remove_silence.isChecked()
+        for w in (self.min_seg, self.max_seg, self.target, self.shuffle_clips, self.shuffle_segments):
+            w.setEnabled(not on)
+        for w in (self.silence_db, self.min_silence, self.silence_padding):
+            w.setEnabled(on)
 
     def _pick_out_dir(self):
         d = QFileDialog.getExistingDirectory(self, "Chọn nơi lưu", self.out_dir.text())
