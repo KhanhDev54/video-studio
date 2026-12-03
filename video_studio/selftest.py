@@ -44,6 +44,15 @@ def selftest(out: str | Path, tts: bool = False) -> int:
                 s.voice.enabled = True
             video = render_scenes(s, Path(d) / "kiểm tra.mp4")
             report["video_seconds"] = round(probe(video).duration, 2)
+            from . import transcribe
+            if not transcribe.available():
+                raise RuntimeError("Thiếu faster-whisper trong bản đóng gói")
+            import ctranslate2  # noqa: F401  (thư viện gốc của Whisper phải nạp được)
+            if tts:  # có mạng: tải mô hình nhỏ nhất và chép lời chính video vừa dựng
+                words = transcribe.transcribe(video, "tiny")
+                report["whisper_words"] = " ".join(w.text for w in words)
+                if not words:
+                    raise RuntimeError("Whisper không nhận được từ nào")
         report["ok"] = True
     except Exception:  # ghi lại mọi lỗi để đọc trong CI
         report["error"] = traceback.format_exc()

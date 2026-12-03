@@ -1,2 +1,3 @@
 PySide6>=6.6
 edge-tts>=7.0
+faster-whisper>=1.0  # tự chép lời làm phụ đề (tuỳ chọn, chạy trên máy)
