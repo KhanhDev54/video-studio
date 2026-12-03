@@ -42,6 +42,27 @@ def available() -> bool:
     return importlib.util.find_spec("faster_whisper") is not None
 
 
+SAMPLE_RATE = 16000  # Whisper nhận âm thanh mono 16 kHz
+
+
+def _load_audio(path: str | Path):
+    """Giải mã bằng FFmpeg của app (thay cho PyAV của faster-whisper: bản PyAV mới không còn khớp
+    với faster-whisper 1.2, và tên file tiếng Việt cũng đi qua đúng một đường như các bước khác)."""
+    import subprocess
+
+    import numpy as np
+
+    from .media import NO_WINDOW, require_ffmpeg
+
+    ffmpeg, _ = require_ffmpeg()
+    proc = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", str(path), "-vn", "-ac", "1",
+                           "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"], capture_output=True,
+                          creationflags=NO_WINDOW)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.decode("utf-8", "replace").strip()[-300:])
+    return np.frombuffer(proc.stdout, dtype=np.float32)
+
+
 def transcribe(path: str | Path, model: str = "small", language: str = "vi") -> list[Cue]:
     """Mốc thời gian từng từ trong file âm thanh/video. Bỏ qua đoạn không có tiếng nói (VAD)."""
     if not available():
@@ -51,7 +72,8 @@ def transcribe(path: str | Path, model: str = "small", language: str = "vi") -> 
     try:
         with _lock:  # một mô hình dùng chung, tránh tải song song
             m = _model(model)
-        segments, _info = m.transcribe(str(path), language=language, word_timestamps=True, vad_filter=True)
+        segments, _info = m.transcribe(_load_audio(path), language=language, word_timestamps=True,
+                                       vad_filter=True)
         words = [Cue(float(w.start), float(w.end), w.word.strip())
                  for seg in segments for w in (seg.words or []) if w.word.strip()]
     except Exception as e:  # tải mô hình lỗi mạng, file hỏng...

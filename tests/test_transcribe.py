@@ -90,3 +90,13 @@ def test_whisper_on_real_tts_voice(tmp_path):
     assert len(words) >= 5
     assert all(0 <= w.start <= w.end <= probe(mp3).duration + 0.5 for w in words)
     assert sum(w in heard for w in ("xin", "chào", "bạn", "video")) >= 2
+
+
+def test_audio_is_decoded_by_ffmpeg_to_16k_mono(tmp_path):
+    pytest.importorskip("numpy")
+    rec = tmp_path / "giọng thu.m4a"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=d=2", "-ac", "2", "-c:a", "aac",
+                    str(rec)], check=True)
+    audio = transcribe._load_audio(rec)
+    assert str(audio.dtype) == "float32" and audio.ndim == 1
+    assert len(audio) / transcribe.SAMPLE_RATE == pytest.approx(2, abs=0.1)
