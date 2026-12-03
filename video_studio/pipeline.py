@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import captions, silence, voice
+from . import captions, silence, transcribe, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
 from .settings import RenderSettings
@@ -73,6 +73,9 @@ def prepare_voice(settings: RenderSettings, workdir: Path) -> VoiceTrack | None:
         duration = probe(path).duration
         if duration <= 0:
             raise ValueError(f"File thu âm {path.name} không có âm thanh")
+        if settings.subtitle.transcribe:  # nghe lại file thu âm để có mốc từng từ
+            words = transcribe.transcribe(path, settings.subtitle.whisper_model)
+            return VoiceTrack(path, duration, captions.group_words(words, settings.subtitle.max_words))
         return VoiceTrack(path, duration, captions.even_cues(v.text, duration, settings.subtitle.max_words))
     out = Path(workdir) / "voice.mp3"
     words = voice.synthesize(v.text, v.voice, v.rate, out, pitch=v.pitch)
@@ -218,6 +221,21 @@ def _speech_segments(ffmpeg: str, infos: dict, settings: RenderSettings,
     return segments
 
 
+def _keeps_speech(settings: RenderSettings) -> bool:
+    return settings.audio.keep_original and settings.audio.original_volume > 0
+
+
+def _transcribe_parts(ffmpeg: str, work: Path, parts: list[Path], settings: RenderSettings,
+                      cancel: threading.Event | None) -> list[captions.Cue]:
+    """Phụ đề từ tiếng nói trong chính các đoạn đã cắt (đúng mốc của video sau khi ghép)."""
+    (work / "speech_list.txt").write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+    _run([ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "speech_list.txt", "-vn",
+          "-ac", "1", "-ar", "16000", "speech.wav"], cancel, cwd=work)
+    words = transcribe.transcribe(work / "speech.wav", settings.subtitle.whisper_model)
+    _check(cancel)
+    return captions.group_words(words, settings.subtitle.max_words)
+
+
 def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str | Path, *,
                seed: int | None = None, voice_track: VoiceTrack | None = None,
                progress: Progress = _noop, cancel: threading.Event | None = None) -> Path:
@@ -256,8 +274,11 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
             _render_segment(ffmpeg, seg, infos[seg.path].has_audio, settings, part, cancel)
             parts.append(part)
 
-        progress(0.82, "Nối đoạn")
         duration = sum(s.duration for s in segments)
+        if voice_track is None and settings.subtitle.transcribe and _keeps_speech(settings):
+            progress(0.8, "Chép lời tiếng nói trong video (Whisper)")
+            cues = _transcribe_parts(ffmpeg, work, parts, settings, cancel)
+        progress(0.82, "Nối đoạn")
         a = settings.audio
         extra = [(voice_track.path, settings.voice.volume)] if voice_track is not None else []
         progress(0.88, "Chèn chữ và trộn âm thanh")

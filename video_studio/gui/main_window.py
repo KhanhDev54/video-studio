@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..media import VIDEO_EXTS, find_videos
 from ..pipeline import Cancelled, render_batch, render_one
+from .. import transcribe
 from ..scenes import check_script, render_scenes
 from ..settings import PresetStore, RenderSettings
 from ..voice import VIETNAMESE_VOICES
@@ -288,6 +289,18 @@ class MainWindow(QMainWindow):
         f.addRow("Số chữ mỗi dòng", self.sub_words)
         self.export_srt = QCheckBox("Xuất thêm file phụ đề .srt (tải lên YouTube)")
         f.addRow(self.export_srt)
+        self.transcribe = QCheckBox("Tự chép lời bằng Whisper (giọng tự thu hoặc tiếng nói trong video)")
+        self.transcribe.setToolTip("Chạy trên máy, không cần API key. Lần đầu tải mô hình về "
+                                   "~/.video_studio/whisper. Phụ đề theo lời nhận được, nên xem lại file .srt.")
+        self.whisper_model = QComboBox()
+        for key, label in transcribe.MODELS.items():
+            self.whisper_model.addItem(f"{key}: {label}", key)
+        f.addRow(self.transcribe)
+        f.addRow("Mô hình Whisper", self.whisper_model)
+        if not transcribe.available():
+            self.transcribe.setEnabled(False)
+            self.transcribe.setToolTip("Cần cài thêm: pip install faster-whisper")
+        self.transcribe.toggled.connect(lambda on: self.whisper_model.setEnabled(on))
         lay.addWidget(g)
         lay.addStretch()
         tabs.addTab(t, "Chữ && Phụ đề")
@@ -486,6 +499,8 @@ class MainWindow(QMainWindow):
         s.subtitle.margin_v = self.sub_margin.value()
         s.subtitle.max_words = self.sub_words.value()
         s.subtitle.export_srt = self.export_srt.isChecked()
+        s.subtitle.transcribe = self.transcribe.isChecked()
+        s.subtitle.whisper_model = self.whisper_model.currentData()
         s.voice.enabled = self.voice_on.isChecked()
         s.voice.source = self.voice_source.currentData()
         s.voice.file_path = self.voice_file.text().strip()
@@ -546,6 +561,9 @@ class MainWindow(QMainWindow):
         self.sub_margin.setValue(s.subtitle.margin_v)
         self.sub_words.setValue(s.subtitle.max_words)
         self.export_srt.setChecked(s.subtitle.export_srt)
+        self.transcribe.setChecked(s.subtitle.transcribe)
+        self.whisper_model.setCurrentIndex(max(self.whisper_model.findData(s.subtitle.whisper_model), 0))
+        self.whisper_model.setEnabled(s.subtitle.transcribe)
         self.voice_on.setChecked(s.voice.enabled)
         self.voice_source.setCurrentIndex(max(self.voice_source.findData(s.voice.source), 0))
         self.voice_file.setText(s.voice.file_path)

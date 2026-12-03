@@ -55,6 +55,9 @@ class SubtitleSettings:
     margin_v: int = 300  # khoảng cách từ mép dưới, px
     max_words: int = 6  # số chữ tối đa mỗi dòng phụ đề
     export_srt: bool = True  # ghi thêm file .srt cạnh video (tải lên YouTube làm phụ đề)
+    # Tự chép lời bằng Whisper (chạy trên máy) cho giọng tự thu hoặc tiếng nói trong footage
+    transcribe: bool = False
+    whisper_model: str = "small"  # tiny, base, small, medium
 
 
 @dataclass
