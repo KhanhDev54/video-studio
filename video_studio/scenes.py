@@ -36,6 +36,7 @@ NARRATOR_TAGS = {"kể", "dẫn truyện", "người kể", "người dẫn chuy
 LINE_GAP = 0.25  # nghỉ giữa hai câu thoại, giây
 TTS_WORKERS = 4  # số câu tạo giọng cùng lúc (Edge TTS chạy trên mạng, chủ yếu là chờ)
 _IMAGE_TAG = re.compile(r"^\s*\[(.+?)\]\s*$")
+_CHAPTER = re.compile(r"^\s*#\s+(\S.*)$")
 _SPEAKER = re.compile(r"^\s*([^:：]{1,30})\s*[:：]\s*(.*)$")
 
 
@@ -49,6 +50,7 @@ class Line:
 class Scene:
     lines: tuple[Line, ...]
     image: Path
+    chapter: str | None = None  # dòng "# Tên chương" ở đầu cảnh: mở một chương YouTube
 
     @property
     def text(self) -> str:
@@ -114,6 +116,13 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
     scenes: list[Scene] = []
     for n, block in enumerate(blocks, 1):
         lines = block.splitlines()
+        chapter: str | None = None
+        while lines and (_CHAPTER.match(lines[0]) or _IMAGE_TAG.match(lines[0]) and len(lines) > 1
+                         and _CHAPTER.match(lines[1])):
+            k = 0 if _CHAPTER.match(lines[0]) else 1  # "# chương" đứng trước hoặc sau dòng [ảnh]
+            chapter = _CHAPTER.match(lines[k]).group(1).strip()
+            del lines[k]
+        lines = lines or [""]  # cảnh chỉ có tên chương: cảnh trống (dài seconds_per_scene)
         image: Path | None = None
         m = _IMAGE_TAG.match(lines[0])
         if m:
@@ -131,7 +140,7 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             image = scenes[-1].image
         else:
             raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] ở dòng đầu hoặc chọn thư mục ảnh.")
-        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}), image))
+        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}), image, chapter))
     return scenes
 
 
@@ -343,6 +352,32 @@ def _synthesize_all(scenes: list[Scene], cast: dict[str, lipsync.CastMember], se
     return out
 
 
+def _chapter_ts(seconds: float) -> str:
+    s = int(seconds)
+    h, m, sec = s // 3600, s % 3600 // 60, s % 60
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m:02d}:{sec:02d}"
+
+
+def chapters_text(scenes: list[Scene], starts: list[float]) -> str:
+    """Danh sách chương dán vào mô tả YouTube ("00:00 Mở đầu"...). Chương đầu luôn ở 00:00."""
+    marks = [(t, sc.chapter) for sc, t in zip(scenes, starts) if sc.chapter]
+    if not marks:
+        return ""
+    if int(marks[0][0]) > 0:
+        marks.insert(0, (0.0, "Mở đầu"))
+    marks[0] = (0.0, marks[0][1])
+    return "".join(f"{_chapter_ts(t)} {title}\n" for t, title in marks)
+
+
+def write_chapters(scenes: list[Scene], starts: list[float], video: Path) -> Path | None:
+    text = chapters_text(scenes, starts)
+    if not text:
+        return None
+    path = video.with_name(video.stem + "_chuong.txt")
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: Progress = _noop,
                   cancel: threading.Event | None = None) -> Path:
     """Dựng video hoạt hình từ settings.scene. Voice (nếu bật) đọc riêng từng câu với giọng của
@@ -362,6 +397,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             if not cast:
                 raise ValueError(f"Thư mục {folder} không có body.png hoặc thư mục nhân vật con nào")
     scenes = parse_script(sc.script, sc.image_dir, set(cast))
+    fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None
     use_tts = v.enabled and v.source == "tts"
     if v.enabled and not use_tts:
         raise ValueError("Chế độ hoạt hình hiện chỉ hỗ trợ giọng AI (Edge TTS) hoặc tắt voice.")
@@ -374,6 +410,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         parts: list[Path] = []
         cues: list[captions.Cue] = []
         t = 0.0
+        starts: list[float] = []
         voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
         for n, scene in enumerate(scenes):
             _check(cancel)
@@ -433,17 +470,21 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                     actors.append(Actor(frames, xs[i], _needs_flip(member.faces, i, len(names), sc.character_side),
                                         talk=talks(lambda l, k=key: l.speaker == k), phase=1.7 * i))
 
+            starts.append(t)
             part = work / f"scene_{n:03d}.mp4"
             motion = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"
             _render_scene(ffmpeg, scene, motion, duration, voice_path, settings, part, cancel, actors)
             parts.append(part)
             t += duration
 
+        if fixed_cues is not None:
+            cues = fixed_cues
         progress(0.9, "Ghép cảnh, chèn chữ và nhạc nền")
         tmp_out = finish_video(ffmpeg, work, parts, t, cues, settings, 1.0 if use_tts else 0, [], cancel,
                                voice_index=0 if use_tts else None)
         shutil.move(str(tmp_out), out_path)
         write_srt(settings, cues, out_path)
+        write_chapters(scenes, starts, out_path)
         if sc.thumbnail:
             progress(0.98, "Tạo ảnh bìa")
             _make_thumbnail(ffmpeg, scenes[0], narrator, cast, settings, work, out_path)

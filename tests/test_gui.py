@@ -24,6 +24,7 @@ def test_settings_roundtrip_through_ui(window):
     s = RenderSettings()
     s.cut.min_seg, s.cut.max_seg = 2.0, 4.5
     s.cut.remove_silence, s.cut.silence_db, s.cut.min_silence = True, -40.0, 0.8
+    s.subtitle.srt_file = "D:/phụ đề/đã sửa.srt"
     s.output.width, s.output.height, s.output.fit = 1920, 1080, "pad"
     s.title.text, s.title.color = "Cây chà sàn", "#FF0000"
     s.voice.enabled, s.voice.voice, s.voice.rate = True, "vi-VN-NamMinhNeural", "+10%"

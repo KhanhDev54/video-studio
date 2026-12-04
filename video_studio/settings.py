@@ -58,6 +58,7 @@ class SubtitleSettings:
     # Tự chép lời bằng Whisper (chạy trên máy) cho giọng tự thu hoặc tiếng nói trong footage
     transcribe: bool = False
     whisper_model: str = "small"  # tiny, base, small, medium
+    srt_file: str = ""  # file .srt đã sửa: dùng thay cho phụ đề tự tạo (cùng cài đặt dựng thì mốc mới khớp)
 
 
 @dataclass
@@ -159,7 +160,9 @@ class PresetStore:
 
     def save(self, name: str, settings: RenderSettings) -> Path:
         path = self._path(name)
-        path.write_text(json.dumps(settings.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        data = settings.to_dict()
+        data["subtitle"]["srt_file"] = ""  # phụ đề đã sửa chỉ hợp với một video, không lưu vào preset
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
 
     def load(self, name: str) -> RenderSettings:

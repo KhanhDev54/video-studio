@@ -301,6 +301,21 @@ class MainWindow(QMainWindow):
             self.transcribe.setEnabled(False)
             self.transcribe.setToolTip("Cần cài thêm: pip install faster-whisper")
         self.transcribe.toggled.connect(lambda on: self.whisper_model.setEnabled(on))
+        self.srt_file = QLineEdit()
+        self.srt_file.setPlaceholderText("Trống = phụ đề tự tạo")
+        self.srt_file.setToolTip("Sửa file .srt app đã xuất rồi chọn ở đây để dựng lại với phụ đề đã sửa. "
+                                 "Giữ nguyên cài đặt dựng (cùng kịch bản/giọng, hoặc chế độ bỏ khoảng lặng) "
+                                 "để mốc thời gian khớp. Chế độ cắt ngẫu nhiên mỗi lần cắt một khác.")
+        pick = QPushButton("…")
+        pick.setFixedWidth(32)
+        pick.clicked.connect(self._pick_srt)
+        clear = QPushButton("Bỏ")
+        clear.clicked.connect(self.srt_file.clear)
+        srt_row = QHBoxLayout()
+        srt_row.addWidget(self.srt_file)
+        srt_row.addWidget(pick)
+        srt_row.addWidget(clear)
+        f.addRow("Dùng file .srt đã sửa", srt_row)
         lay.addWidget(g)
         lay.addStretch()
         tabs.addTab(t, "Chữ && Phụ đề")
@@ -501,6 +516,7 @@ class MainWindow(QMainWindow):
         s.subtitle.export_srt = self.export_srt.isChecked()
         s.subtitle.transcribe = self.transcribe.isChecked()
         s.subtitle.whisper_model = self.whisper_model.currentData()
+        s.subtitle.srt_file = self.srt_file.text().strip()
         s.voice.enabled = self.voice_on.isChecked()
         s.voice.source = self.voice_source.currentData()
         s.voice.file_path = self.voice_file.text().strip()
@@ -564,6 +580,7 @@ class MainWindow(QMainWindow):
         self.transcribe.setChecked(s.subtitle.transcribe)
         self.whisper_model.setCurrentIndex(max(self.whisper_model.findData(s.subtitle.whisper_model), 0))
         self.whisper_model.setEnabled(s.subtitle.transcribe)
+        self.srt_file.setText(s.subtitle.srt_file)
         self.voice_on.setChecked(s.voice.enabled)
         self.voice_source.setCurrentIndex(max(self.voice_source.findData(s.voice.source), 0))
         self.voice_file.setText(s.voice.file_path)
@@ -635,6 +652,11 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Chọn nơi lưu", self.out_dir.text())
         if d:
             self.out_dir.setText(d)
+
+    def _pick_srt(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Chọn file phụ đề đã sửa", self.out_dir.text(), "Phụ đề (*.srt)")
+        if f:
+            self.srt_file.setText(f)
 
     def _pick_music(self):
         f, _ = QFileDialog.getOpenFileName(self, "Chọn nhạc nền", "", "Audio (*.mp3 *.m4a *.wav *.aac *.ogg)")
