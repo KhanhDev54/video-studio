@@ -174,3 +174,22 @@ def test_edited_srt_replaces_generated_subtitles(image_dir, tmp_path, monkeypatc
     s.subtitle.srt_file = str(tmp_path / "không có.srt")
     with pytest.raises(ValueError, match="Không tìm thấy file phụ đề"):
         scenes.render_scenes(s, tmp_path / "v2.mp4")
+
+
+def test_missing_music_fails_before_rendering(image_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(scenes, "_render_scene", lambda *a, **k: pytest.fail("không được dựng"))
+    s = _settings(image_dir, "Một cảnh.")
+    s.audio.music_path = str(tmp_path / "nhạc đã xoá.mp3")
+    with pytest.raises(ValueError, match="Không tìm thấy file nhạc nền"):
+        scenes.render_scenes(s, tmp_path / "v.mp4")
+
+
+def test_thumbnail_failure_keeps_video(image_dir, tmp_path, monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("ffmpeg lỗi ảnh bìa")
+
+    monkeypatch.setattr(scenes, "_make_thumbnail", broken)
+    msgs = []
+    s = _settings(image_dir, "Một cảnh.")
+    out = scenes.render_scenes(s, tmp_path / "v.mp4", progress=lambda f, m: msgs.append(m))
+    assert out.is_file() and any("Không tạo được ảnh bìa" in m for m in msgs)

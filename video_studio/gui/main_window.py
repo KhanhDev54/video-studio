@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -736,7 +737,12 @@ class MainWindow(QMainWindow):
     def _load_preset(self):
         name = self.preset_combo.currentText()
         if name:
-            self.apply_settings(self.presets.load(name))
+            try:
+                settings = self.presets.load(name)
+            except (OSError, ValueError, TypeError) as e:  # file preset hỏng / sửa tay sai
+                QMessageBox.warning(self, "Preset", f"Không mở được preset “{name}”: {e}")
+                return
+            self.apply_settings(settings)
             self.status.setText(f"Đã áp dụng preset “{name}”")
 
     def _delete_preset(self):
@@ -810,7 +816,7 @@ class MainWindow(QMainWindow):
 
     def _preview(self):
         clips, s = self.clips(), self._preview_settings()
-        out = self.preview_dir / f"preview_{os.getpid()}_{id(s)}.mp4"
+        out = self._next_preview("preview")
 
         def job(progress, cancel):
             return [render_one(clips, s, out, seed=1, progress=progress, cancel=cancel)]
@@ -828,11 +834,23 @@ class MainWindow(QMainWindow):
             "Có thể bạn gõ sai tên nhân vật:\n\n" + "\n".join(warnings[:8]) + more + "\n\nVẫn tiếp tục dựng?")
         return answer == QMessageBox.StandardButton.Yes
 
+    def _next_preview(self, kind: str) -> Path:
+        """Tên file preview mới mỗi lần: file cũ có thể vẫn đang mở trong trình phát (Windows không
+        cho ghi đè file đang mở). id(settings) từng dùng ở đây có thể lặp lại sau khi bị thu hồi."""
+        self._preview_n = getattr(self, "_preview_n", 0) + 1
+        for old in self.preview_dir.glob("*.mp4"):  # dọn bản cũ không còn mở
+            if self.player is None or old != Path(self.player.source().toLocalFile()):
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        return self.preview_dir / f"{kind}_{self._preview_n:04d}.mp4"
+
     def _preview_scenes(self):
         s = self._preview_settings()
         if not self._script_ok(s):
             return
-        out = self.preview_dir / f"scenes_{os.getpid()}_{id(s)}.mp4"
+        out = self._next_preview("scenes")
 
         def job(progress, cancel):
             return [render_scenes(s, out, progress=progress, cancel=cancel)]
@@ -875,6 +893,10 @@ class MainWindow(QMainWindow):
                 self.thread.wait(5000)
         except RuntimeError:  # QThread đã bị deleteLater
             pass
+        if self.player is not None:
+            self.player.stop()
+            self.player.setSource(QUrl())
+        shutil.rmtree(self.preview_dir, ignore_errors=True)
         super().closeEvent(event)
 
 

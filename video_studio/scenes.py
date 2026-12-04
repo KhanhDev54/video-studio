@@ -27,7 +27,7 @@ from pathlib import Path
 
 from . import captions, lipsync, thumbnail, voice
 from .media import probe, require_ffmpeg
-from .pipeline import Progress, _check, _noop, _run, finish_video, write_srt
+from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -397,6 +397,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             if not cast:
                 raise ValueError(f"Thư mục {folder} không có body.png hoặc thư mục nhân vật con nào")
     scenes = parse_script(sc.script, sc.image_dir, set(cast))
+    check_inputs(settings)
     fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None
     use_tts = v.enabled and v.source == "tts"
     if v.enabled and not use_tts:
@@ -487,7 +488,10 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         write_chapters(scenes, starts, out_path)
         if sc.thumbnail:
             progress(0.98, "Tạo ảnh bìa")
-            _make_thumbnail(ffmpeg, scenes[0], narrator, cast, settings, work, out_path)
+            try:
+                _make_thumbnail(ffmpeg, scenes[0], narrator, cast, settings, work, out_path)
+            except (OSError, RuntimeError, ValueError) as e:  # video đã xong: thiếu ảnh bìa không làm hỏng
+                progress(0.99, f"Không tạo được ảnh bìa: {e}")
         progress(1.0, "Xong")
         return out_path
     finally:
