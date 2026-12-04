@@ -69,9 +69,63 @@ def _srt_ts(seconds: float) -> str:
 
 def build_srt(cues: list[Cue]) -> str:
     """Phụ đề dạng SRT (YouTube nhận trực tiếp)."""
-    blocks = [f"{i}\n{_srt_ts(c.start)} --> {_srt_ts(c.end)}\n{c.text}\n"
+    # dòng trống trong lời sẽ cắt đôi khối SRT: bỏ đi
+    blocks = [f"{i}\n{_srt_ts(c.start)} --> {_srt_ts(c.end)}\n{re.sub(r'\n\s*\n+', chr(10), c.text.strip())}\n"
               for i, c in enumerate((c for c in cues if c.text.strip()), 1)]
     return "\n".join(blocks)
+
+
+_SRT_TIME = re.compile(r"(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})")
+
+
+def _srt_seconds(ts: str) -> float:
+    m = _SRT_TIME.fullmatch(ts.strip())
+    if not m:
+        raise ValueError(ts)
+    h, mi, s, frac = m.groups()
+    return int(h) * 3600 + int(mi) * 60 + int(s) + int(frac.ljust(3, "0")) / 1000
+
+
+def parse_srt(text: str) -> list[Cue]:
+    """Đọc phụ đề SRT (vd. file .srt app xuất ra rồi bạn sửa lại). Dòng chữ nhiều dòng được giữ
+    ngắt dòng; số thứ tự không bắt buộc; bỏ thẻ định dạng <i>, <b>... ."""
+    cues: list[Cue] = []
+    blocks = re.split(r"\n\s*\n", text.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n"))
+    for n, block in enumerate(b for b in blocks if b.strip()):
+        rows = block.strip().split("\n")
+        k = next((i for i, r in enumerate(rows[:2]) if "-->" in r), None)
+        if k is None:
+            raise ValueError(f"Khối phụ đề thứ {n + 1} thiếu dòng thời gian \"00:00:01,000 --> 00:00:02,000\": "
+                             f"{rows[0][:40]}")
+        a, _, b = rows[k].partition("-->")
+        try:
+            start, end = _srt_seconds(a), _srt_seconds(b.split()[0] if b.split() else "")
+        except ValueError:
+            raise ValueError(f"Thời gian sai ở khối phụ đề thứ {n + 1}: {rows[k].strip()}") from None
+        if end < start:
+            raise ValueError(f"Khối phụ đề thứ {n + 1} kết thúc trước khi bắt đầu: {rows[k].strip()}")
+        body = "\n".join(re.sub(r"</?[a-zA-Z][^>]*>", "", r).strip() for r in rows[k + 1:]).strip()
+        if body:
+            cues.append(Cue(start, end, body))
+    return sorted(cues, key=lambda c: c.start)
+
+
+def load_srt(path) -> list[Cue]:
+    from pathlib import Path
+
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"Không tìm thấy file phụ đề {p}")
+    raw = p.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1258", errors="replace")  # file lưu bằng Notepad cũ trên Windows tiếng Việt
+    import unicodedata
+    cues = parse_srt(unicodedata.normalize("NFC", text))  # cp1258 tách dấu thanh thành ký tự riêng
+    if not cues:
+        raise ValueError(f"File phụ đề {p.name} không có dòng nào")
+    return cues
 
 
 def _escape(text: str) -> str:

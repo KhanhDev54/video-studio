@@ -73,7 +73,7 @@ def prepare_voice(settings: RenderSettings, workdir: Path) -> VoiceTrack | None:
         duration = probe(path).duration
         if duration <= 0:
             raise ValueError(f"File thu âm {path.name} không có âm thanh")
-        if settings.subtitle.transcribe:  # nghe lại file thu âm để có mốc từng từ
+        if settings.subtitle.transcribe and not settings.subtitle.srt_file.strip():  # mốc từng từ từ file thu
             words = transcribe.transcribe(path, settings.subtitle.whisper_model)
             return VoiceTrack(path, duration, captions.group_words(words, settings.subtitle.max_words))
         return VoiceTrack(path, duration, captions.even_cues(v.text, duration, settings.subtitle.max_words))
@@ -221,6 +221,13 @@ def _speech_segments(ffmpeg: str, infos: dict, settings: RenderSettings,
     return segments
 
 
+def check_inputs(settings: RenderSettings) -> None:
+    """Kiểm tra file đầu vào trước khi dựng, để lỗi hiện ngay thay vì sau vài phút dựng."""
+    music = settings.audio.music_path.strip()
+    if music and not Path(music).is_file():
+        raise ValueError(f"Không tìm thấy file nhạc nền {music}")
+
+
 def _keeps_speech(settings: RenderSettings) -> bool:
     return settings.audio.keep_original and settings.audio.original_volume > 0
 
@@ -245,6 +252,9 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="vstudio_"))
     try:
+        check_inputs(settings)
+        # phụ đề đã sửa: đọc trước để file hỏng báo lỗi ngay, không phải chờ dựng xong
+        fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None
         progress(0.02, "Đọc thông tin clip")
         infos = {Path(c): probe(c) for c in clips}
         _check(cancel)
@@ -275,7 +285,9 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
             parts.append(part)
 
         duration = sum(s.duration for s in segments)
-        if voice_track is None and settings.subtitle.transcribe and _keeps_speech(settings):
+        if fixed_cues is not None:
+            cues = fixed_cues
+        elif voice_track is None and settings.subtitle.transcribe and _keeps_speech(settings):
             progress(0.8, "Chép lời tiếng nói trong video (Whisper)")
             cues = _transcribe_parts(ffmpeg, work, parts, settings, cancel)
         progress(0.82, "Nối đoạn")

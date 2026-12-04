@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -301,6 +302,21 @@ class MainWindow(QMainWindow):
             self.transcribe.setEnabled(False)
             self.transcribe.setToolTip("Cần cài thêm: pip install faster-whisper")
         self.transcribe.toggled.connect(lambda on: self.whisper_model.setEnabled(on))
+        self.srt_file = QLineEdit()
+        self.srt_file.setPlaceholderText("Trống = phụ đề tự tạo")
+        self.srt_file.setToolTip("Sửa file .srt app đã xuất rồi chọn ở đây để dựng lại với phụ đề đã sửa. "
+                                 "Giữ nguyên cài đặt dựng (cùng kịch bản/giọng, hoặc chế độ bỏ khoảng lặng) "
+                                 "để mốc thời gian khớp. Chế độ cắt ngẫu nhiên mỗi lần cắt một khác.")
+        pick = QPushButton("…")
+        pick.setFixedWidth(32)
+        pick.clicked.connect(self._pick_srt)
+        clear = QPushButton("Bỏ")
+        clear.clicked.connect(self.srt_file.clear)
+        srt_row = QHBoxLayout()
+        srt_row.addWidget(self.srt_file)
+        srt_row.addWidget(pick)
+        srt_row.addWidget(clear)
+        f.addRow("Dùng file .srt đã sửa", srt_row)
         lay.addWidget(g)
         lay.addStretch()
         tabs.addTab(t, "Chữ && Phụ đề")
@@ -501,6 +517,7 @@ class MainWindow(QMainWindow):
         s.subtitle.export_srt = self.export_srt.isChecked()
         s.subtitle.transcribe = self.transcribe.isChecked()
         s.subtitle.whisper_model = self.whisper_model.currentData()
+        s.subtitle.srt_file = self.srt_file.text().strip()
         s.voice.enabled = self.voice_on.isChecked()
         s.voice.source = self.voice_source.currentData()
         s.voice.file_path = self.voice_file.text().strip()
@@ -564,6 +581,7 @@ class MainWindow(QMainWindow):
         self.transcribe.setChecked(s.subtitle.transcribe)
         self.whisper_model.setCurrentIndex(max(self.whisper_model.findData(s.subtitle.whisper_model), 0))
         self.whisper_model.setEnabled(s.subtitle.transcribe)
+        self.srt_file.setText(s.subtitle.srt_file)
         self.voice_on.setChecked(s.voice.enabled)
         self.voice_source.setCurrentIndex(max(self.voice_source.findData(s.voice.source), 0))
         self.voice_file.setText(s.voice.file_path)
@@ -635,6 +653,11 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Chọn nơi lưu", self.out_dir.text())
         if d:
             self.out_dir.setText(d)
+
+    def _pick_srt(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Chọn file phụ đề đã sửa", self.out_dir.text(), "Phụ đề (*.srt)")
+        if f:
+            self.srt_file.setText(f)
 
     def _pick_music(self):
         f, _ = QFileDialog.getOpenFileName(self, "Chọn nhạc nền", "", "Audio (*.mp3 *.m4a *.wav *.aac *.ogg)")
@@ -714,7 +737,12 @@ class MainWindow(QMainWindow):
     def _load_preset(self):
         name = self.preset_combo.currentText()
         if name:
-            self.apply_settings(self.presets.load(name))
+            try:
+                settings = self.presets.load(name)
+            except (OSError, ValueError, TypeError) as e:  # file preset hỏng / sửa tay sai
+                QMessageBox.warning(self, "Preset", f"Không mở được preset “{name}”: {e}")
+                return
+            self.apply_settings(settings)
             self.status.setText(f"Đã áp dụng preset “{name}”")
 
     def _delete_preset(self):
@@ -788,7 +816,7 @@ class MainWindow(QMainWindow):
 
     def _preview(self):
         clips, s = self.clips(), self._preview_settings()
-        out = self.preview_dir / f"preview_{os.getpid()}_{id(s)}.mp4"
+        out = self._next_preview("preview")
 
         def job(progress, cancel):
             return [render_one(clips, s, out, seed=1, progress=progress, cancel=cancel)]
@@ -806,11 +834,23 @@ class MainWindow(QMainWindow):
             "Có thể bạn gõ sai tên nhân vật:\n\n" + "\n".join(warnings[:8]) + more + "\n\nVẫn tiếp tục dựng?")
         return answer == QMessageBox.StandardButton.Yes
 
+    def _next_preview(self, kind: str) -> Path:
+        """Tên file preview mới mỗi lần: file cũ có thể vẫn đang mở trong trình phát (Windows không
+        cho ghi đè file đang mở). id(settings) từng dùng ở đây có thể lặp lại sau khi bị thu hồi."""
+        self._preview_n = getattr(self, "_preview_n", 0) + 1
+        for old in self.preview_dir.glob("*.mp4"):  # dọn bản cũ không còn mở
+            if self.player is None or old != Path(self.player.source().toLocalFile()):
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        return self.preview_dir / f"{kind}_{self._preview_n:04d}.mp4"
+
     def _preview_scenes(self):
         s = self._preview_settings()
         if not self._script_ok(s):
             return
-        out = self.preview_dir / f"scenes_{os.getpid()}_{id(s)}.mp4"
+        out = self._next_preview("scenes")
 
         def job(progress, cancel):
             return [render_scenes(s, out, progress=progress, cancel=cancel)]
@@ -853,6 +893,10 @@ class MainWindow(QMainWindow):
                 self.thread.wait(5000)
         except RuntimeError:  # QThread đã bị deleteLater
             pass
+        if self.player is not None:
+            self.player.stop()
+            self.player.setSource(QUrl())
+        shutil.rmtree(self.preview_dir, ignore_errors=True)
         super().closeEvent(event)
 
 

@@ -22,6 +22,8 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Nhân vật nói khớp miệng**: chọn thư mục nhân vật (thân + các hình miệng, xem `examples/nhan_vat_mau`), nhân vật đứng trong cảnh, miệng cử động theo giọng đọc và tự chớp mắt.
 - **Bỏ khoảng lặng** cho video người nói (tab Cắt ghép): giữ nguyên thứ tự, cắt các chỗ im lặng dài hơn mức đặt, chừa một chút trước/sau mỗi câu. Dùng bộ lọc `silencedetect` của FFmpeg (ý tưởng từ auto-editor, không cài thêm gì).
 - **Tự chép lời bằng Whisper** (tab Chữ & Phụ đề): phụ đề khớp từng từ cho giọng tự thu, hoặc cho tiếng nói trong footage (nghe bản đã cắt). Chạy trên máy bằng faster-whisper (MIT), không cần API key; lần đầu tải mô hình về `~/.video_studio/whisper`. Lời nhận được có thể sai, nên xem lại file `.srt` trước khi đăng.
+- **Sửa phụ đề rồi dựng lại**: sửa file `.srt` app đã xuất (Notepad cũng được), chọn nó ở "Dùng file .srt đã sửa" (tab Chữ & Phụ đề) rồi dựng lại. Mốc thời gian chỉ khớp khi giữ nguyên cài đặt dựng: cùng kịch bản và giọng, hoặc chế độ bỏ khoảng lặng; chế độ cắt ngẫu nhiên mỗi lần cắt một khác. File này không được lưu vào preset.
+- **Chương YouTube**: trong kịch bản hoạt hình, dòng `# Tên chương` ở đầu cảnh mở một chương. App ghi `<tên video>_chuong.txt` (vd. `00:00 Mở đầu`, `01:25 Gặp bạn mới`) để dán vào mô tả video. Theo hướng dẫn của YouTube (nên kiểm tra lại vì có thể thay đổi), cần ít nhất 3 chương, chương đầu ở 00:00 và mỗi chương dài từ 10 giây.
 - Preset lưu thành JSON trong `~/.video_studio/presets`.
 - Xuất hàng loạt N phiên bản (mỗi bản một cách cắt khác), có nút dừng và preview nhanh độ phân giải thấp.
 

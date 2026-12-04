@@ -169,3 +169,43 @@ def test_render_with_prepared_voice_track(clips, music, tmp_path):
     out = render_one(clips, s, tmp_path / "v.mp4", seed=2, voice_track=VoiceTrack(voice_path, 4.0, cues))
     # Độ dài video bám theo voice (+0.5 s), không theo target_duration.
     assert probe(out).duration == pytest.approx(4.5, abs=0.3)
+
+
+def test_parse_srt_roundtrip_and_errors():
+    from video_studio.captions import Cue, build_srt, parse_srt
+    cues = [Cue(0, 1.5, "Xin chào"), Cue(2, 3.25, "dòng 1\ndòng 2")]
+    assert parse_srt(build_srt(cues)) == cues
+    # BOM, CRLF, dấu chấm thay dấu phẩy, thiếu số thứ tự, thẻ <i>
+    assert parse_srt("\ufeff00:00:01.5 --> 00:00:02,000\r\n<i>Á</i>\r\n") == [Cue(1.5, 2.0, "Á")]
+    # dòng trống trong lời không làm vỡ file .srt
+    assert parse_srt(build_srt([Cue(0, 1, "a\n\nb")])) == [Cue(0, 1, "a\nb")]
+    with pytest.raises(ValueError, match="thiếu dòng thời gian"):
+        parse_srt("1\nchỉ có chữ\n")
+    with pytest.raises(ValueError, match="kết thúc trước"):
+        parse_srt("00:00:02,000 --> 00:00:01,000\nA\n")
+
+
+def test_load_srt_windows_encoding(tmp_path):
+    from video_studio.captions import load_srt
+    p = tmp_path / "cu.srt"
+    import unicodedata
+    text = "00:00:00,000 --> 00:00:01,000\nChào Đức, ổn không?\n"
+    raw = b""
+    for ch in text:  # như Windows: chữ có sẵn trong cp1258 (ư, ơ, â...) + dấu thanh tách rời
+        try:
+            raw += ch.encode("cp1258")
+        except UnicodeEncodeError:
+            d = unicodedata.normalize("NFD", ch)
+            base = unicodedata.normalize("NFC", d[:-1])
+            raw += base.encode("cp1258") + d[-1].encode("cp1258")
+    p.write_bytes(raw)
+    assert load_srt(p)[0].text == "Chào Đức, ổn không?"
+
+
+def test_preset_does_not_keep_edited_srt(tmp_path):
+    from video_studio.settings import PresetStore, RenderSettings
+    s = RenderSettings()
+    s.subtitle.srt_file = "D:/video/a.srt"
+    store = PresetStore(tmp_path)
+    store.save("p", s)
+    assert store.load("p").subtitle.srt_file == ""
