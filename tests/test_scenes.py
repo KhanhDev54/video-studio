@@ -134,3 +134,62 @@ def test_scenes_with_real_tts(image_dir, tmp_path):
     s.voice.enabled = True
     out = scenes.render_scenes(s, tmp_path / "real.mp4")
     assert probe(out).duration > 1.5
+
+
+def test_chapters_from_headings(image_dir, tmp_path):
+    script = ("Mở màn không tên chương.\n\n"
+              "# Gặp bạn mới\n[02 mèo câu cá.jpg]\nMèo gặp chó.\n\n"
+              "[01 mèo ngủ.png]\n# Đi ngủ\nMèo ngủ.\n\n"
+              "# Hết")
+    parsed = scenes.parse_script(script, image_dir)
+    assert [s.chapter for s in parsed] == [None, "Gặp bạn mới", "Đi ngủ", "Hết"]
+    assert parsed[1].image.name == "02 mèo câu cá.jpg" and parsed[1].text == "Mèo gặp chó."
+    assert parsed[3].lines == ()  # cảnh chỉ có tên chương
+    s = _settings(image_dir, script)
+    s.scene.thumbnail = False
+    out = scenes.render_scenes(s, tmp_path / "chuong.mp4")
+    assert (tmp_path / "chuong_chuong.txt").read_text(encoding="utf-8") == (
+        "00:00 Mở đầu\n00:01 Gặp bạn mới\n00:03 Đi ngủ\n00:04 Hết\n")
+    assert probe(out).duration == pytest.approx(6.0, abs=0.3)
+
+
+def test_chapter_timestamps_and_no_file_without_headings(image_dir, tmp_path):
+    sc = [scenes.Scene((), image_dir, "A"), scenes.Scene((), image_dir, "B")]
+    assert scenes.chapters_text(sc, [0.4, 3725.9]) == "00:00 A\n1:02:05 B\n"
+    assert scenes.write_chapters([scenes.Scene((), image_dir)], [0.0], tmp_path / "v.mp4") is None
+    assert not list(tmp_path.glob("*_chuong.txt"))
+
+
+def test_edited_srt_replaces_generated_subtitles(image_dir, tmp_path, monkeypatch):
+    seen = {}
+    real_build = scenes.captions.build_ass
+    monkeypatch.setattr(scenes.captions, "build_ass", lambda *a: seen.setdefault("cues", a[-1]) and real_build(*a))
+    srt = tmp_path / "đã sửa.srt"
+    srt.write_text("1\n00:00:00,500 --> 00:00:01,200\nLời đã sửa\n", encoding="utf-8")
+    s = _settings(image_dir, "Lời gốc sai chính tả.")
+    s.subtitle.srt_file = str(srt)
+    out = scenes.render_scenes(s, tmp_path / "v.mp4")
+    assert [c.text for c in seen["cues"]] == ["Lời đã sửa"]
+    assert "Lời đã sửa" in out.with_suffix(".srt").read_text(encoding="utf-8")
+    s.subtitle.srt_file = str(tmp_path / "không có.srt")
+    with pytest.raises(ValueError, match="Không tìm thấy file phụ đề"):
+        scenes.render_scenes(s, tmp_path / "v2.mp4")
+
+
+def test_missing_music_fails_before_rendering(image_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(scenes, "_render_scene", lambda *a, **k: pytest.fail("không được dựng"))
+    s = _settings(image_dir, "Một cảnh.")
+    s.audio.music_path = str(tmp_path / "nhạc đã xoá.mp3")
+    with pytest.raises(ValueError, match="Không tìm thấy file nhạc nền"):
+        scenes.render_scenes(s, tmp_path / "v.mp4")
+
+
+def test_thumbnail_failure_keeps_video(image_dir, tmp_path, monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("ffmpeg lỗi ảnh bìa")
+
+    monkeypatch.setattr(scenes, "_make_thumbnail", broken)
+    msgs = []
+    s = _settings(image_dir, "Một cảnh.")
+    out = scenes.render_scenes(s, tmp_path / "v.mp4", progress=lambda f, m: msgs.append(m))
+    assert out.is_file() and any("Không tạo được ảnh bìa" in m for m in msgs)

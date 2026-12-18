@@ -22,6 +22,7 @@ import random
 import shutil
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -157,7 +158,12 @@ def mouth_cues(audio: Path, ffmpeg: str, fps: int, workdir: Path, mode: str = "a
         raise ValueError("Chưa tìm thấy Rhubarb Lip Sync. Tải tại github.com/DanielSWolf/rhubarb-lip-sync, "
                          "giải nén vào thư mục rhubarb cạnh app hoặc đặt biến VSTUDIO_RHUBARB.")
     if rhubarb:
-        return cues_from_rhubarb(audio, ffmpeg, rhubarb, workdir)
+        try:
+            return cues_from_rhubarb(audio, ffmpeg, rhubarb, workdir)
+        except (OSError, RuntimeError, ValueError, KeyError):
+            if mode == "rhubarb":
+                raise
+            # "auto": Rhubarb hỏng (bản không chạy được trên máy, file lạ...) thì dùng độ to giọng đọc
     return cues_from_loudness(audio, ffmpeg, fps)
 
 
@@ -179,8 +185,8 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
     Dùng chuỗi khung thay cho concat demuxer vì cách concat xử lý thời lượng ảnh khác nhau
     giữa các bản FFmpeg."""
     blinks = blink_times(duration, seed) if char.blink else []
-    folder = workdir / f"char_{seed:03d}"
-    folder.mkdir(parents=True, exist_ok=True)
+    workdir.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=f"char_{seed:03d}_", dir=workdir))  # không đè khung của lần gọi khác
     composed: dict[tuple[str, bool], Path] = {}
     i = 0
     for n in range(max(1, round(duration * fps))):

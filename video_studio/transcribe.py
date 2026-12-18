@@ -63,8 +63,12 @@ def _load_audio(path: str | Path):
     return np.frombuffer(proc.stdout, dtype=np.float32)
 
 
-def transcribe(path: str | Path, model: str = "small", language: str = "vi") -> list[Cue]:
-    """Mốc thời gian từng từ trong file âm thanh/video. Bỏ qua đoạn không có tiếng nói (VAD)."""
+def transcribe(path: str | Path, model: str = "small", language: str = "vi",
+               cancel: threading.Event | None = None, progress=None) -> list[Cue]:
+    """Mốc thời gian từng từ trong file âm thanh/video. Bỏ qua đoạn không có tiếng nói (VAD).
+    `cancel`: dừng giữa chừng (kiểm tra sau mỗi câu). `progress(phần_đã_xong 0..1)`."""
+    from .pipeline import Cancelled  # import muộn: pipeline import module này
+
     if not available():
         raise TranscribeError("Chưa cài faster-whisper để tự chép lời (pip install faster-whisper).")
     if model not in MODELS:
@@ -72,10 +76,18 @@ def transcribe(path: str | Path, model: str = "small", language: str = "vi") -> 
     try:
         with _lock:  # một mô hình dùng chung, tránh tải song song
             m = _model(model)
-        segments, _info = m.transcribe(_load_audio(path), language=language, word_timestamps=True,
-                                       vad_filter=True)
-        words = [Cue(float(w.start), float(w.end), w.word.strip())
-                 for seg in segments for w in (seg.words or []) if w.word.strip()]
+        audio = _load_audio(path)
+        total = max(1e-6, len(audio) / SAMPLE_RATE)
+        segments, _info = m.transcribe(audio, language=language, word_timestamps=True, vad_filter=True)
+        words: list[Cue] = []
+        for seg in segments:  # faster-whisper chép dần từng câu khi duyệt
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            words += [Cue(float(w.start), float(w.end), w.word.strip()) for w in (seg.words or []) if w.word.strip()]
+            if progress is not None:
+                progress(min(1.0, float(seg.end) / total))
+    except Cancelled:
+        raise
     except Exception as e:  # tải mô hình lỗi mạng, file hỏng...
         raise TranscribeError(
             f"Không chép lời được {Path(path).name}. Lần đầu cần mạng để tải mô hình Whisper "

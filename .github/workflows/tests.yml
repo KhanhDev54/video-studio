@@ -45,7 +45,9 @@ jobs:
         run: |
           os=$([ "$RUNNER_OS" = "Windows" ] && echo Windows || echo Linux)
           curl -sSL -o rhubarb.zip "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-$os.zip"
-          mkdir -p "$RUNNER_TEMP/rhubarb" && unzip -q rhubarb.zip -d "$RUNNER_TEMP/rhubarb"
+          # Giải nén bằng Python: Git Bash trên runner Windows không còn sẵn lệnh unzip.
+          python -c "import sys, zipfile; zipfile.ZipFile('rhubarb.zip').extractall(sys.argv[1])" "$RUNNER_TEMP/rhubarb"
+          find "$RUNNER_TEMP/rhubarb" -type f -name rhubarb -exec chmod +x {} +  # zipfile không giữ quyền chạy
           echo "VSTUDIO_RHUBARB=$RUNNER_TEMP/rhubarb" >> "$GITHUB_ENV"
       - run: ffmpeg -version
       - name: Test

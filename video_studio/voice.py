@@ -40,10 +40,13 @@ def _cache_get(key: str, out_path: Path) -> list[Cue] | None:
         return None
     try:
         words = [Cue(*w) for w in json.loads(meta.read_text(encoding="utf-8"))]
-    except (ValueError, TypeError):
+        shutil.copyfile(mp3, out_path)
+    except (OSError, ValueError, TypeError):  # bộ đệm hỏng/đang bị ghi (Windows khoá file): tạo lại
         return None
-    shutil.copyfile(mp3, out_path)
-    os.utime(mp3)  # đánh dấu mới dùng để không bị dọn
+    try:
+        os.utime(mp3)  # đánh dấu mới dùng để không bị dọn
+    except OSError:
+        pass
     return words
 
 

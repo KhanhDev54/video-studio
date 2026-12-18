@@ -32,7 +32,7 @@ def test_recorded_voice_uses_word_timings(tmp_path, monkeypatch):
                    check=True)
     calls = []
     monkeypatch.setattr(transcribe, "transcribe",
-                        lambda p, m="small", language="vi": calls.append((p, m)) or
+                        lambda p, m="small", language="vi", **_k: calls.append((p, m)) or
                         [Cue(0.2, 0.5, "Xin"), Cue(0.5, 0.9, "chào."), Cue(1.2, 1.6, "Bạn")])
     s = _settings()
     s.voice.enabled, s.voice.source, s.voice.file_path, s.voice.text = True, "file", str(rec), "bỏ qua"
@@ -47,7 +47,7 @@ def test_footage_speech_is_transcribed_after_cutting(tmp_path, monkeypatch):
     clip = _clip(tmp_path / "nói.mp4", 4)
     seen = {}
 
-    def fake(path, model="small", language="vi"):
+    def fake(path, model="small", language="vi", **_k):
         seen["seconds"] = probe(path).duration
         return [Cue(0.1, 0.6, "Chào"), Cue(0.6, 1.0, "cả nhà")]
 
@@ -100,3 +100,31 @@ def test_audio_is_decoded_by_ffmpeg_to_16k_mono(tmp_path):
     audio = transcribe._load_audio(rec)
     assert str(audio.dtype) == "float32" and audio.ndim == 1
     assert len(audio) / transcribe.SAMPLE_RATE == pytest.approx(2, abs=0.1)
+
+
+def test_transcription_reports_progress_and_can_be_cancelled(tmp_path, monkeypatch):
+    import threading
+    from types import SimpleNamespace as NS
+
+    from video_studio.pipeline import Cancelled
+
+    wav = tmp_path / "a.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=d=4", str(wav)], check=True)
+    cancel, seen = threading.Event(), []
+
+    class FakeModel:
+        def transcribe(self, audio, **_k):
+            def gen():
+                for i in range(4):
+                    yield NS(end=i + 1.0, words=[NS(start=i, end=i + 0.5, word=f" từ{i}")])
+                    if i == 1:
+                        cancel.set()  # người dùng bấm Dừng giữa chừng
+            return gen(), None
+
+    monkeypatch.setattr(transcribe, "available", lambda: True)
+    monkeypatch.setattr(transcribe, "_model", lambda _n: FakeModel())
+    words = transcribe.transcribe(wav, "tiny", progress=seen.append)
+    assert [w.text for w in words] == ["từ0", "từ1", "từ2", "từ3"] and seen[-1] == 1.0
+    cancel.clear()
+    with pytest.raises(Cancelled):
+        transcribe.transcribe(wav, "tiny", cancel=cancel)

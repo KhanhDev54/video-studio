@@ -24,6 +24,7 @@ def test_settings_roundtrip_through_ui(window):
     s = RenderSettings()
     s.cut.min_seg, s.cut.max_seg = 2.0, 4.5
     s.cut.remove_silence, s.cut.silence_db, s.cut.min_silence = True, -40.0, 0.8
+    s.subtitle.srt_file = "D:/phụ đề/đã sửa.srt"
     s.output.width, s.output.height, s.output.fit = 1920, 1080, "pad"
     s.title.text, s.title.color = "Cây chà sàn", "#FF0000"
     s.voice.enabled, s.voice.voice, s.voice.rate = True, "vi-VN-NamMinhNeural", "+10%"
@@ -202,3 +203,49 @@ def test_scene_render_asks_about_unknown_speaker(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("không cần hỏi"))
     window._export_scenes()
     assert len(started) == 2
+
+
+def test_preview_files_get_new_names_and_old_ones_are_removed(window):
+    a = window._next_preview("scenes")
+    a.write_bytes(b"x")
+    b = window._next_preview("scenes")
+    assert a != b and not a.exists()
+    window.close()
+    assert not window.preview_dir.exists()
+
+
+def test_broken_preset_shows_warning(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    (window.presets.folder / "hỏng.json").write_text("{không phải json", encoding="utf-8")
+    window._refresh_presets()
+    window.preset_combo.setCurrentText("hỏng")
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
+    window._load_preset()
+    assert warned and "hỏng" in warned[0]
+
+
+def test_close_while_job_cannot_stop_yet_waits_for_it(window):
+    import threading
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    release = threading.Event()
+
+    def job(_progress, _cancel):  # việc không kiểm tra cờ dừng (vd. đang chờ mạng)
+        release.wait(10)
+        return []
+
+    window.show()
+    window.close_wait_ms = 100
+    window._start(job, lambda _r: None, need_clips=False)
+    assert window.close() is False  # chưa đóng: luồng còn chạy
+    assert not window.isVisible() and window.preview_dir.exists()
+    release.set()
+    deadline = time.time() + 10
+    while window.preview_dir.exists() and time.time() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.02)
+    assert not window.preview_dir.exists()  # đã đóng hẳn khi luồng xong

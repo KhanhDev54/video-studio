@@ -160,3 +160,38 @@ def test_rhubarb_on_real_vietnamese_tts(tmp_path):
 def test_example_character_is_valid():
     ch = lipsync.Character.load(Path(__file__).parent.parent / "examples" / "nhan_vat_mau")
     assert set(ch.mouths) == {"X", "B", "C", "D"} and ch.blink is not None
+
+
+def test_build_frames_same_seed_twice_does_not_mix(character, tmp_path):
+    ffmpeg, _ = require_ffmpeg()
+    ch = lipsync.Character.load(character)
+    a = lipsync.build_frames(ch, [lipsync.MouthCue(0, 2, "D")], 2.0, 10, ffmpeg, tmp_path, seed=7)
+    b = lipsync.build_frames(ch, [], 1.0, 10, ffmpeg, tmp_path, seed=7)
+    assert a.parent != b.parent
+    assert len(list(a.parent.glob("f_*.png"))) == 20 and len(list(b.parent.glob("f_*.png"))) == 10
+
+
+def test_auto_mode_falls_back_when_rhubarb_fails(speechlike, tmp_path, monkeypatch):
+    ffmpeg, _ = require_ffmpeg()
+    monkeypatch.setattr(lipsync, "find_rhubarb", lambda: "rhubarb-hong")
+
+    def broken(*_a):
+        raise RuntimeError("rhubarb lỗi")
+
+    monkeypatch.setattr(lipsync, "cues_from_rhubarb", broken)
+    assert lipsync.mouth_cues(speechlike, ffmpeg, 25, tmp_path, "auto")  # theo độ to giọng
+    with pytest.raises(RuntimeError, match="rhubarb lỗi"):
+        lipsync.mouth_cues(speechlike, ffmpeg, 25, tmp_path, "rhubarb")
+
+
+def test_tts_cache_unreadable_entry_is_a_miss(tmp_path, monkeypatch):
+    monkeypatch.setenv("VSTUDIO_CACHE_DIR", str(tmp_path / "cache"))
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"abc")
+    voice._cache_put("k", audio, [Cue(0, 1, "a")])
+
+    def locked(*_a, **_k):
+        raise PermissionError("file đang được dùng")
+
+    monkeypatch.setattr(voice.shutil, "copyfile", locked)
+    assert voice._cache_get("k", tmp_path / "b.mp3") is None
