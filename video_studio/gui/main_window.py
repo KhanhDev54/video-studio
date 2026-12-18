@@ -118,6 +118,7 @@ class MainWindow(QMainWindow):
         self.presets = PresetStore(PRESET_DIR)
         self.thread: QThread | None = None
         self.cancel = threading.Event()
+        self.close_wait_ms = 5000  # chờ luồng dựng dừng khi đóng cửa sổ
         self.preview_dir = Path(tempfile.mkdtemp(prefix="vstudio_preview_"))
 
         splitter = QSplitter()
@@ -886,13 +887,21 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self.cancel.set()
         # Chờ luồng dựng dừng hẳn (ffmpeg bị kill) để tránh lỗi "QThread destroyed while running".
+        busy = False
         try:
             if self.thread is not None and self.thread.isRunning():
                 # quit() gọi thẳng: tín hiệu finished->quit xếp hàng ở luồng chính đang bị chặn.
                 self.thread.quit()
-                self.thread.wait(5000)
+                busy = not self.thread.wait(self.close_wait_ms)
         except RuntimeError:  # QThread đã bị deleteLater
             pass
+        if busy:
+            # Việc đang chạy chưa dừng ngay được (đang gọi Edge TTS, tải mô hình Whisper...). Huỷ QThread
+            # khi nó còn chạy làm app sập, nên ẩn cửa sổ và đóng hẳn khi luồng kết thúc.
+            self.hide()
+            self.thread.finished.connect(self.close)
+            event.ignore()
+            return
         if self.player is not None:
             self.player.stop()
             self.player.setSource(QUrl())

@@ -224,3 +224,28 @@ def test_broken_preset_shows_warning(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
     window._load_preset()
     assert warned and "hỏng" in warned[0]
+
+
+def test_close_while_job_cannot_stop_yet_waits_for_it(window):
+    import threading
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    release = threading.Event()
+
+    def job(_progress, _cancel):  # việc không kiểm tra cờ dừng (vd. đang chờ mạng)
+        release.wait(10)
+        return []
+
+    window.show()
+    window.close_wait_ms = 100
+    window._start(job, lambda _r: None, need_clips=False)
+    assert window.close() is False  # chưa đóng: luồng còn chạy
+    assert not window.isVisible() and window.preview_dir.exists()
+    release.set()
+    deadline = time.time() + 10
+    while window.preview_dir.exists() and time.time() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.02)
+    assert not window.preview_dir.exists()  # đã đóng hẳn khi luồng xong
