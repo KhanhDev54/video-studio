@@ -73,18 +73,34 @@ def _plain(name: str) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
+def _loose(name: str) -> str:
+    """Chỉ giữ chữ, số, khoảng trắng, "-" và "_" như tên thư mục nhân vật app tạo ra: nhân vật tên
+    "Mr. Bean" được lưu thành thư mục "Mr Bean" nhưng kịch bản vẫn gõ "Mr. Bean:"."""
+    return " ".join("".join(c if c.isalnum() or c in "-_" else " " for c in name).split())
+
+
 def _speaker_lookup(speakers: set[str]) -> dict[str, str | None]:
-    """Tên trong kịch bản -> khoá nhân vật (None = người dẫn chuyện). Tên không dấu chỉ được
-    nhận khi nó trỏ tới đúng một nhân vật."""
+    """Tên trong kịch bản -> khoá nhân vật (None = người dẫn chuyện). Tên không dấu hoặc bỏ dấu câu
+    chỉ được nhận khi nó trỏ tới đúng một nhân vật."""
     table: dict[str, str | None] = {t: None for t in NARRATOR_TAGS}
-    plain: dict[str, set[str]] = {}
+    variants: dict[str, set[str]] = {}
     for key in speakers:
-        plain.setdefault(_plain(key), set()).add(key)
-    for p, keys in plain.items():
-        if len(keys) == 1 and p not in table:
-            table[p] = next(iter(keys))
+        for form in {_loose(key), _plain(key), _plain(_loose(key))}:
+            variants.setdefault(form, set()).add(key)
+    for form, keys in variants.items():
+        if len(keys) == 1 and form not in table:
+            table[form] = next(iter(keys))
     table.update({k: k for k in speakers})
     return table
+
+
+def _find_speaker(lookup: dict[str, str | None], raw: str) -> tuple[bool, str | None]:
+    """(có khớp không, khoá nhân vật) cho phần tên trước dấu ":" của một dòng kịch bản."""
+    name = lipsync.speaker_key(raw)
+    for form in (name, _loose(name)):
+        if form and form in lookup:
+            return True, lookup[form]
+    return False, None
 
 
 def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
@@ -94,9 +110,9 @@ def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
         if not row:
             continue
         m = _SPEAKER.match(row)
-        name = lipsync.speaker_key(m.group(1)) if m else None
-        if m and name in lookup:
-            lines.append(Line(lookup[name], m.group(2).strip()))
+        found, key = _find_speaker(lookup, m.group(1)) if m else (False, None)
+        if found:
+            lines.append(Line(key, m.group(2).strip()))
         elif lines:  # dòng nối tiếp lời của người đang nói
             lines[-1] = Line(lines[-1].speaker, f"{lines[-1].text} {row}".strip())
         else:
@@ -160,7 +176,7 @@ def script_warnings(script: str, cast_names: list[str]) -> list[str]:
                 continue
             raw = m.group(1).strip()
             words = raw.split()
-            if (lipsync.speaker_key(raw) in lookup or not 1 <= len(words) <= 3 or not raw[0].isupper()
+            if (_find_speaker(lookup, raw)[0] or not 1 <= len(words) <= 3 or not raw[0].isupper()
                     or any(c.isdigit() for c in raw)):
                 continue
             out.append(f"Cảnh {n}: “{raw}:” không khớp nhân vật nào ({', '.join(cast_names)}), "
@@ -248,10 +264,16 @@ def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice
     frames = max(1, round(duration * o.fps))
     bg = _motion_filter(motion, o.width, o.height, o.fps, frames, sc.zoom if sc.motion else 0)
     ch = max(2, int(o.height * sc.character_height) // 2 * 2)
+    # Nhiều nhân vật trong khung hẹp (9:16): thu nhỏ để mỗi người vừa phần ngang của mình, không
+    # đứng chồng lên nhau. Cho lấn 25% vì hình nhân vật thường có viền trong suốt hai bên.
+    fit = ""
+    if len(actors) > 1:
+        slot = max(2, int((o.width - 2 * int(o.width * 0.04)) / len(actors) * 1.25) // 2 * 2)
+        fit = f",scale='min(iw,{slot})':-2"
     graph = [f"[0:v]{bg}[b0]"]
     for i, actor in enumerate(actors):
         flip = ",hflip" if actor.flip else ""
-        graph.append(f"[{i + 2}:v]scale=-2:{ch}{flip},format=rgba[c{i}]")
+        graph.append(f"[{i + 2}:v]scale=-2:{ch}{fit}{flip},format=rgba[c{i}]")
         y = _actor_y(actor, ch, sc.character_motion)
         graph.append(f"[b{i}][c{i}]overlay=x={actor.x}:y={y}:format=auto[b{i + 1}]")
     tail = f"[b{len(actors)}]"

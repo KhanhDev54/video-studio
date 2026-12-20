@@ -75,6 +75,11 @@ def _avoid_dead_pipewire() -> None:
         os.environ["QT_AUDIO_BACKEND"] = "pulseaudio"
 
 
+def _luma(c: QColor) -> float:
+    """Độ sáng cảm nhận (Rec. 601): vàng #FFFF00 sáng hơn nhiều so với xanh dương dù cùng HSL lightness."""
+    return 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
+
+
 class ColorButton(QPushButton):
     def __init__(self, color: str):
         super().__init__()
@@ -84,7 +89,7 @@ class ColorButton(QPushButton):
     def set_color(self, color: str):
         self.color = color
         self.setText(color)
-        self.setStyleSheet(f"background:{color}; color:{'#000' if QColor(color).lightness() > 128 else '#fff'};")
+        self.setStyleSheet(f"background:{color}; color:{'#000' if _luma(QColor(color)) > 140 else '#fff'};")
 
     def _pick(self):
         c = QColorDialog.getColor(QColor(self.color), self)
@@ -728,12 +733,17 @@ class MainWindow(QMainWindow):
     def _save_preset(self):
         name = self.preset_name.text().strip()
         try:
+            stored = self.presets.stored_name(name)
+            if self.presets.exists(name) and QMessageBox.question(
+                    self, "Preset", f"Đã có preset “{stored}”. Ghi đè?") != QMessageBox.StandardButton.Yes:
+                return
             self.presets.save(name, self.collect_settings())
         except ValueError as e:
             QMessageBox.warning(self, "Preset", str(e))
             return
         self._refresh_presets()
-        self.status.setText(f"Đã lưu preset “{name}”")
+        self.preset_combo.setCurrentText(stored)
+        self.status.setText(f"Đã lưu preset “{stored}”")
 
     def _load_preset(self):
         name = self.preset_combo.currentText()

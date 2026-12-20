@@ -220,5 +220,9 @@ class CharacterDialog(QDialog):
                 QMessageBox.warning(self, "Không lưu được", str(e))
                 return None
             raise
+        if overwrite is None and self.saved is not None and self.saved.name != s.name:
+            QMessageBox.information(
+                self, "Tên thư mục", f"Tên thư mục không chứa được một số ký tự nên nhân vật được lưu là "
+                f"\"{self.saved.name}\". Trong kịch bản gõ \"{s.name}:\" hay \"{self.saved.name}:\" đều được.")
         self.accept()
         return self.saved
