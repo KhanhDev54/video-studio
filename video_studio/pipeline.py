@@ -76,6 +76,8 @@ def prepare_voice(settings: RenderSettings, workdir: Path, cancel: threading.Eve
             raise ValueError(f"File thu âm {path.name} không có âm thanh")
         if settings.subtitle.transcribe and not settings.subtitle.srt_file.strip():  # mốc từng từ từ file thu
             words = transcribe.transcribe(path, settings.subtitle.whisper_model, cancel=cancel)
+            # Có kịch bản: giữ đúng chữ của kịch bản, chỉ lấy thời gian từ Whisper
+            words = captions.align_words(v.text, words) or words
             return VoiceTrack(path, duration, captions.group_words(words, settings.subtitle.max_words))
         return VoiceTrack(path, duration, captions.even_cues(v.text, duration, settings.subtitle.max_words))
     out = Path(workdir) / "voice.mp3"
