@@ -16,7 +16,7 @@ from typing import Callable
 from . import captions, silence, transcribe, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
-from .settings import RenderSettings
+from .settings import RenderSettings, validate
 
 Progress = Callable[[float, str], None]
 
@@ -224,6 +224,7 @@ def _speech_segments(ffmpeg: str, infos: dict, settings: RenderSettings,
 
 def check_inputs(settings: RenderSettings) -> None:
     """Kiểm tra file đầu vào trước khi dựng, để lỗi hiện ngay thay vì sau vài phút dựng."""
+    validate(settings)
     music = settings.audio.music_path.strip()
     if music and not Path(music).is_file():
         raise ValueError(f"Không tìm thấy file nhạc nền {music}")

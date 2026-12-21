@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Token của workflow chỉ cần đọc mã nguồn (upload-artifact không cần quyền ghi repo).
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
