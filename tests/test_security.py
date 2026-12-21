@@ -70,3 +70,16 @@ def test_cast_config_accepts_valid(tmp_path):
                                              "pitch": "-10Hz", "volume": 1, "faces": "right"}))
     m = cast["mèo"]
     assert (m.voice, m.rate, m.pitch, m.volume, m.faces) == ("vi-VN-NamMinhNeural", "+5%", "-10Hz", 1.0, "right")
+
+
+def test_windows_does_not_search_current_dir_for_tools(monkeypatch):
+    import importlib
+    import sys
+
+    from video_studio import media
+
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    importlib.reload(media)
+    import os
+    assert os.environ.get("NoDefaultCurrentDirectoryInExePath") == "1"
