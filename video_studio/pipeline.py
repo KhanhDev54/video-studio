@@ -320,6 +320,10 @@ def render_batch(clips: list[str | Path], settings: RenderSettings, out_dir: str
     with tempfile.TemporaryDirectory(prefix="vstudio_voice_") as vdir:
         progress(0.0, "Chuẩn bị")
         track = prepare_voice(settings, Path(vdir), cancel)
+        if settings.cut.remove_silence and count > 1:
+            # bỏ khoảng lặng giữ nguyên thứ tự nên chỉ có một cách cắt: N bản sẽ giống hệt nhau
+            progress(0.0, "Bỏ khoảng lặng chỉ có một cách cắt nên chỉ xuất 1 video")
+            count = 1
         number = 0
         for i in range(count):
             _check(cancel)

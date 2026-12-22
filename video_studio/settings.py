@@ -223,6 +223,13 @@ class PresetStore:
             safe += "_"  # Windows không cho tạo file tên CON, NUL, COM1...
         return self.folder / f"{safe}.json"
 
+    def stored_name(self, name: str) -> str:
+        """Tên preset như sẽ hiện trong danh sách (đã bỏ ký tự không dùng được trong tên file)."""
+        return self._path(name).stem
+
+    def exists(self, name: str) -> bool:
+        return self._path(name).is_file()
+
     def names(self) -> list[str]:
         return sorted(p.stem for p in self.folder.glob("*.json"))
 
