@@ -22,6 +22,7 @@ class CutSettings:
     silence_db: float = -35.0  # dưới mức này coi là im lặng
     min_silence: float = 0.5  # chỉ cắt khoảng lặng dài hơn, giây
     silence_padding: float = 0.15  # giữ lại trước/sau mỗi câu, giây
+    export_timeline: bool = False  # ghi thêm <tên>_timeline.xml để dựng tiếp trong Premiere/DaVinci
 
 
 @dataclass

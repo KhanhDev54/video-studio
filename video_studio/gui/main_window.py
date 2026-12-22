@@ -257,6 +257,11 @@ class MainWindow(QMainWindow):
         f.addRow("Cắt khoảng lặng dài hơn (s)", self.min_silence)
         f.addRow("Giữ thêm quanh mỗi câu (s)", self.silence_padding)
         self.remove_silence.toggled.connect(self._update_cut_mode)
+        self.export_timeline = QCheckBox("Xuất thêm timeline cho Premiere/DaVinci (_timeline.xml)")
+        self.export_timeline.setToolTip("Các đoạn đã cắt, trỏ về file gốc, để dựng tiếp trong Premiere Pro "
+                                        "(File > Import) hoặc DaVinci Resolve (File > Import > Timeline). "
+                                        "Không gồm chữ, giọng đọc, nhạc nền.")
+        f.addRow(self.export_timeline)
         f.addRow("Khung hình", self.ratio)
         f.addRow("Cách khớp khung", self.fit)
         tabs.addTab(t, "Cắt ghép")
@@ -507,6 +512,7 @@ class MainWindow(QMainWindow):
         s.cut.silence_db = self.silence_db.value()
         s.cut.min_silence = self.min_silence.value()
         s.cut.silence_padding = self.silence_padding.value()
+        s.cut.export_timeline = self.export_timeline.isChecked()
         s.output.width, s.output.height = map(int, self.ratio.currentData().split("x"))
         s.output.fit = self.fit.currentData()
         s.title.enabled = self.title_on.isChecked()
@@ -568,6 +574,7 @@ class MainWindow(QMainWindow):
         self.silence_db.setValue(s.cut.silence_db)
         self.min_silence.setValue(s.cut.min_silence)
         self.silence_padding.setValue(s.cut.silence_padding)
+        self.export_timeline.setChecked(s.cut.export_timeline)
         self._update_cut_mode()
         i = self.ratio.findData(f"{s.output.width}x{s.output.height}")
         self.ratio.setCurrentIndex(max(i, 0))
