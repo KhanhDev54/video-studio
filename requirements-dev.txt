@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest>=8
+opentimelineio>=0.17  # kiểm tra file timeline XML xuất cho Premiere/DaVinci
+otio-fcp-adapter

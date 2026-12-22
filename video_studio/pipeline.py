@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import captions, silence, transcribe, voice
+from . import captions, silence, timeline, transcribe, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
 from .settings import RenderSettings, validate
@@ -305,6 +305,9 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
                                voice_index=1 if voice_track is not None else None)
         shutil.move(str(tmp_out), out_path)
         write_srt(settings, cues, out_path)
+        if settings.cut.export_timeline:
+            o = settings.output
+            timeline.write_timeline(segments, infos, o.fps, o.width, o.height, out_path)
         progress(1.0, "Xong")
         return out_path
     finally:
