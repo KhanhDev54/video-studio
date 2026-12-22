@@ -1,0 +1,4 @@
+# Thư viện cho bản .exe (Windows, Python 3.12). Sửa file này rồi tạo lại file khoá:
+#   uv pip compile packaging/requirements-build.in --python-platform windows --python-version 3.12 --generate-hashes -o packaging/requirements-build.lock
+-r ../requirements.txt
+pyinstaller
