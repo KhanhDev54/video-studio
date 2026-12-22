@@ -225,3 +225,30 @@ def test_check_script_reads_cast_folder(cast_dir):
     assert [w.split("”")[0] for w in scenes.check_script(s)] == ["Cảnh 1: “Meoo:"]
     s.scene.character_dir = ""
     assert scenes.check_script(s) == []
+
+
+def test_speaker_name_with_punctuation_matches_saved_folder(tmp_path):
+    """Nhân vật "Mr. Bean" được lưu thành thư mục "Mr Bean"; kịch bản gõ tên gốc vẫn phải nhận."""
+    img = tmp_path / "a.png"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=white:s=64x64", "-frames:v", "1", str(img))
+    sc = scenes.parse_script("[a.png]\nLan: Chào.\nMr. Bean: Xin chào!\nmr bean: Khỏe không?", tmp_path,
+                             {"lan", "mr bean"})
+    assert [(l.speaker, l.text) for l in sc[0].lines] == [
+        ("lan", "Chào."), ("mr bean", "Xin chào!"), ("mr bean", "Khỏe không?")]
+    assert scenes.script_warnings("Mr. Bean: Xin chào!", ["Lan", "Mr Bean"]) == []
+
+
+def test_two_actors_fit_side_by_side_in_vertical_frame(tmp_path, monkeypatch):
+    """Khung 9:16 có hai nhân vật: mỗi người bị giới hạn bề ngang để không đứng chồng lên nhau."""
+    seen = {}
+    monkeypatch.setattr(scenes, "_run", lambda cmd, cancel: seen.setdefault("cmd", cmd))
+    s = RenderSettings()
+    s.output.width, s.output.height = 360, 640
+    scene = scenes.Scene((), tmp_path / "a.png")
+    actors = [scenes.Actor(tmp_path / "f%05d.png", "0"), scenes.Actor(tmp_path / "g%05d.png", "0")]
+    scenes._render_scene("ffmpeg", scene, "none", 1.0, None, s, tmp_path / "o.mp4", None, actors)
+    graph = seen["cmd"][seen["cmd"].index("-filter_complex") + 1]
+    assert graph.count("scale='min(iw,206)':-2") == 2  # (360 - 2*14) / 2 * 1.25
+    seen.clear()
+    scenes._render_scene("ffmpeg", scene, "none", 1.0, None, s, tmp_path / "o.mp4", None, actors[:1])
+    assert "min(iw" not in seen["cmd"][seen["cmd"].index("-filter_complex") + 1]

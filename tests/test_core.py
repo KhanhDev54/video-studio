@@ -209,3 +209,11 @@ def test_preset_does_not_keep_edited_srt(tmp_path):
     store = PresetStore(tmp_path)
     store.save("p", s)
     assert store.load("p").subtitle.srt_file == ""
+
+
+def test_batch_with_silence_removal_renders_once(clips, tmp_path):
+    """Bỏ khoảng lặng chỉ có một cách cắt: xuất N bản sẽ giống hệt nhau, nên chỉ xuất 1."""
+    s = small_settings()
+    s.cut.remove_silence = True
+    outs = render_batch(clips, s, tmp_path / "batch", 3, base_name="sp")
+    assert [p.name for p in outs] == ["sp_01.mp4"]

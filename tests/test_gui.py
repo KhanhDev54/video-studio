@@ -249,3 +249,23 @@ def test_close_while_job_cannot_stop_yet_waits_for_it(window):
         QApplication.processEvents()
         time.sleep(0.02)
     assert not window.preview_dir.exists()  # đã đóng hẳn khi luồng xong
+
+
+def test_color_button_text_readable_on_yellow():
+    from video_studio.gui.main_window import ColorButton
+    assert "color:#000" in ColorButton("#FFFF00").styleSheet()
+    assert "color:#fff" in ColorButton("#0000FF").styleSheet()
+
+
+def test_preset_overwrite_asks_first(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a) or QMessageBox.StandardButton.No)
+    window.preset_name.setText("Mèo con #1")
+    window.title_text.setText("Bản đầu")
+    window._save_preset()
+    assert not asked and window.presets.names() == ["Mèo con 1"]
+    assert window.preset_combo.currentText() == "Mèo con 1"
+    window.title_text.setText("Bản sau")
+    window._save_preset()  # trả lời "Không": giữ bản đầu
+    assert asked and window.presets.load("Mèo con 1").title.text == "Bản đầu"
