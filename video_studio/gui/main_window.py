@@ -298,7 +298,8 @@ class MainWindow(QMainWindow):
         f.addRow(self.export_srt)
         self.transcribe = QCheckBox("Tự chép lời bằng Whisper (giọng tự thu hoặc tiếng nói trong video)")
         self.transcribe.setToolTip("Chạy trên máy, không cần API key. Lần đầu tải mô hình về "
-                                   "~/.video_studio/whisper. Phụ đề theo lời nhận được, nên xem lại file .srt.")
+                                   "~/.video_studio/whisper. Giọng tự thu có nhập lời thoại: phụ đề giữ chữ của lời thoại, "
+                                   "Whisper chỉ lấy thời gian. Nên xem lại file .srt.")
         self.whisper_model = QComboBox()
         for key, label in transcribe.MODELS.items():
             self.whisper_model.addItem(f"{key}: {label}", key)

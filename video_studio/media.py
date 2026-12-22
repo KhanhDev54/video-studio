@@ -15,6 +15,12 @@ VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
 # Trên Windows, app GUI gọi ffmpeg sẽ bật cửa sổ console đen nếu không có cờ này.
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+# Trên Windows, shutil.which tìm cả thư mục hiện tại trước PATH: một ffmpeg.exe/rhubarb.exe lạ nằm
+# trong thư mục đang mở (vd. thư mục Tải về) có thể được chạy thay bản thật. Biến này tắt việc đó
+# (Python 3.12+ đọc nó qua NeedCurrentDirectoryForExePath); thư mục ffmpeg cạnh app vẫn được tìm.
+if sys.platform == "win32":
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
 
 class FFmpegMissing(RuntimeError):
     pass

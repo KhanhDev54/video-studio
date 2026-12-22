@@ -128,3 +128,33 @@ def test_transcription_reports_progress_and_can_be_cancelled(tmp_path, monkeypat
     cancel.clear()
     with pytest.raises(Cancelled):
         transcribe.transcribe(wav, "tiny", cancel=cancel)
+
+
+def test_script_text_is_aligned_to_recorded_voice():
+    from video_studio.captions import align_words
+
+    heard = [Cue(0.0, 0.3, "xin"), Cue(0.3, 0.6, "chao"), Cue(1.0, 1.4, "các"), Cue(1.4, 1.8, "bạn"),
+             Cue(2.0, 2.4, "hôm"), Cue(2.4, 2.8, "lay")]
+    out = align_words("Xin chào các bạn, hôm nay", heard)
+    assert [c.text for c in out] == ["Xin", "chào", "các", "bạn,", "hôm", "nay"]
+    assert (out[0].start, out[2].start, out[3].end) == (0.0, 1.0, 1.8)
+    assert out[1].start == 0.3 and out[1].end == 1.0  # "chào" nghe sai: lấp khoảng giữa hai từ khớp
+    assert out[5].start == 2.4 and out[5].end == 2.8  # từ cuối sai: tới hết lời nghe được
+    assert all(a.end <= b.start + 1e-9 for a, b in zip(out, out[1:]))
+
+
+def test_unrelated_script_falls_back_to_heard_words():
+    from video_studio.captions import align_words
+
+    assert align_words("một hai ba bốn", [Cue(0, 1, "hello"), Cue(1, 2, "world")]) is None
+    assert align_words("", [Cue(0, 1, "x")]) is None
+
+
+def test_recorded_voice_keeps_script_spelling(tmp_path, monkeypatch):
+    rec = tmp_path / "thu.m4a"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=d=2", "-c:a", "aac", str(rec)],
+                   check=True)
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a, **k: [Cue(0.2, 0.5, "xin"), Cue(0.5, 0.9, "trào")])
+    s = _settings()
+    s.voice.enabled, s.voice.source, s.voice.file_path, s.voice.text = True, "file", str(rec), "Xin chào."
+    assert [(c.start, c.end, c.text) for c in pipeline.prepare_voice(s, tmp_path).cues] == [(0.2, 0.9, "Xin chào.")]

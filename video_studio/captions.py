@@ -5,7 +5,9 @@ tiếng Việt đúng) và tránh phải escape đường dẫn font trên Windo
 
 from __future__ import annotations
 
+import difflib
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from .settings import SubtitleSettings, TitleSettings
@@ -40,6 +42,51 @@ def even_cues(text: str, duration: float, max_words: int) -> list[Cue]:
     step = duration / len(words)
     timed = [Cue(i * step, (i + 1) * step, w) for i, w in enumerate(words)]
     return group_words(timed, max_words)
+
+
+MIN_ALIGNED = 0.3  # dưới tỉ lệ từ khớp này coi như kịch bản không phải lời trong file thu
+
+
+def _norm_word(w: str) -> str:
+    return re.sub(r"[^\w]", "", unicodedata.normalize("NFC", w).lower())
+
+
+def align_words(text: str, heard: list[Cue]) -> list[Cue] | None:
+    """Khớp kịch bản vào mốc từng từ Whisper nghe được (forced alignment đơn giản): chữ lấy từ
+    kịch bản (đúng chính tả, dấu câu), thời gian lấy từ lời nghe được. Từ Whisper nghe sai hoặc
+    bỏ sót được chia đều trong khoảng giữa hai từ khớp hai bên. None khi kịch bản gần như không
+    khớp lời trong file (vd. chọn nhầm file), để người gọi dùng thẳng lời Whisper."""
+    words = text.split()
+    if not words or not heard:
+        return None
+    a, b = [_norm_word(w) for w in words], [_norm_word(c.text) for c in heard]
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    times: list[tuple[float, float] | None] = [None] * len(words)
+    matched = 0
+    for i, j, n in sm.get_matching_blocks():
+        for k in range(n):
+            if a[i + k]:
+                times[i + k] = (heard[j + k].start, heard[j + k].end)
+                matched += 1
+    if matched < MIN_ALIGNED * len(words):
+        return None
+    end = heard[-1].end
+    i = 0
+    while i < len(words):  # lấp các đoạn chưa khớp bằng cách chia đều khoảng trống quanh nó
+        if times[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(words) and times[j] is None:
+            j += 1
+        lo = times[i - 1][1] if i > 0 else heard[0].start
+        hi = times[j][0] if j < len(words) else end
+        lo, hi = min(lo, hi), max(lo, hi)
+        step = (hi - lo) / (j - i)
+        for k in range(i, j):
+            times[k] = (lo + (k - i) * step, lo + (k - i + 1) * step)
+        i = j
+    return [Cue(t[0], t[1], w) for w, t in zip(words, times)]
 
 
 def _ass_color(hex_color: str) -> str:
@@ -121,7 +168,6 @@ def load_srt(path) -> list[Cue]:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("cp1258", errors="replace")  # file lưu bằng Notepad cũ trên Windows tiếng Việt
-    import unicodedata
     cues = parse_srt(unicodedata.normalize("NFC", text))  # cp1258 tách dấu thanh thành ký tự riêng
     if not cues:
         raise ValueError(f"File phụ đề {p.name} không có dòng nào")

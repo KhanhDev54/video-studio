@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -253,7 +254,33 @@ def load_cast(folder: str | Path) -> dict[str, CastMember]:
                 cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
             except json.JSONDecodeError as e:
                 raise ValueError(f"File {cfg_path} sai định dạng JSON: {e}") from e
-        cast[speaker_key(sub.name)] = CastMember(
-            name=sub.name, character=Character.load(sub), voice=cfg.get("voice"), rate=cfg.get("rate"),
-            pitch=cfg.get("pitch"), volume=float(cfg.get("volume", 1.0)), faces=cfg.get("faces"))
+        cast[speaker_key(sub.name)] = CastMember(name=sub.name, character=Character.load(sub),
+                                                 **_member_config(cfg, cfg_path))
     return cast
+
+
+_VOICE = re.compile(r"[a-z]{2,3}-[A-Z]{2,4}-\w{1,40}")
+_RATE = re.compile(r"[+-]\d{1,3}%")
+_PITCH = re.compile(r"[+-]\d{1,4}Hz")
+
+
+def _member_config(cfg: object, path: Path) -> dict:
+    """Kiểm tra nhanvat.json. Dàn nhân vật hay được tải về từ nơi khác, và `volume` được ghép thẳng
+    vào bộ lọc FFmpeg, nên chỉ nhận giá trị đúng dạng."""
+    if not isinstance(cfg, dict):
+        raise ValueError(f"File {path} phải là một đối tượng JSON {{...}}")
+
+    def text(key: str, pattern: re.Pattern | None, allowed: tuple[str, ...] = ()) -> str | None:
+        value = cfg.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str) or (pattern is not None and not pattern.fullmatch(value)) \
+                or (allowed and value not in allowed):
+            raise ValueError(f"File {path}: giá trị \"{key}\" không hợp lệ: {value!r}")
+        return value
+
+    volume = cfg.get("volume", 1.0)
+    if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not 0 <= volume <= 10:
+        raise ValueError(f"File {path}: \"volume\" phải là số từ 0 đến 10: {volume!r}")
+    return dict(voice=text("voice", _VOICE), rate=text("rate", _RATE), pitch=text("pitch", _PITCH),
+                volume=float(volume), faces=text("faces", None, ("left", "right")))

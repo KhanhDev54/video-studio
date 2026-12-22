@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
@@ -119,21 +121,87 @@ class RenderSettings:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "RenderSettings":
-        return _build(cls, data)
+        settings = _build(cls, data)
+        validate(settings)
+        return settings
 
 
-def _build(cls, data: dict[str, Any]):
-    """Dựng dataclass lồng nhau, bỏ qua khoá lạ để preset cũ vẫn mở được."""
+def _coerce(name: str, value: Any, default: Any) -> Any:
+    """Ép giá trị đọc từ JSON về đúng kiểu của giá trị mặc định. Preset là file có thể được chia sẻ
+    hoặc sửa tay; nhiều giá trị được ghép thẳng vào bộ lọc của FFmpeg, nên chuỗi lạ ở ô số (vd.
+    "30,metadata=...:file=...") có thể khiến FFmpeg ghi đè file bất kỳ. Chỉ nhận đúng kiểu."""
+    if isinstance(default, bool):
+        if isinstance(value, bool):
+            return value
+    elif isinstance(default, int):
+        if isinstance(value, bool):
+            pass
+        elif isinstance(value, int):
+            return value
+        elif isinstance(value, float) and value.is_integer():
+            return int(value)
+    elif isinstance(default, float):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            return float(value)
+    elif isinstance(default, str):
+        if isinstance(value, str):
+            return value
+    raise ValueError(f"Giá trị không hợp lệ cho \"{name}\": {value!r}")
+
+
+def _build(cls, data: dict[str, Any], prefix: str = ""):
+    """Dựng dataclass lồng nhau, bỏ qua khoá lạ để preset cũ vẫn mở được. Sai kiểu -> ValueError."""
+    if not isinstance(data, dict):
+        raise ValueError(f"Preset sai định dạng ở \"{prefix or 'gốc'}\"")
     kwargs = {}
     for f in fields(cls):
         if f.name not in data:
             continue
         value = data[f.name]
-        default = f.default_factory() if callable(f.default_factory) else None  # type: ignore[misc]
-        if is_dataclass(default) and isinstance(value, dict):
-            value = _build(type(default), value)
+        if callable(f.default_factory):  # type: ignore[misc]
+            default = f.default_factory()  # type: ignore[misc]
+        else:
+            default = f.default
+        if is_dataclass(default):
+            value = _build(type(default), value, f"{prefix}{f.name}.")
+        else:
+            value = _coerce(prefix + f.name, value, default)
         kwargs[f.name] = value
     return cls(**kwargs)
+
+
+_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_RATE = re.compile(r"[+-]\d{1,3}%")
+_PITCH = re.compile(r"[+-]\d{1,4}Hz")
+X264_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
+
+
+def validate(s: "RenderSettings") -> None:
+    """Kiểm tra các giá trị đi vào lệnh FFmpeg/ASS/Edge TTS mà giao diện không tự giới hạn."""
+    def need(ok: bool, what: str, value: Any) -> None:
+        if not ok:
+            raise ValueError(f"Giá trị không hợp lệ cho \"{what}\": {value!r}")
+
+    o = s.output
+    need(16 <= o.width <= 8192 and 16 <= o.height <= 8192, "output.width/height", (o.width, o.height))
+    need(1 <= o.fps <= 120, "output.fps", o.fps)
+    need(0 <= o.crf <= 51, "output.crf", o.crf)
+    need(o.fit in ("crop", "pad"), "output.fit", o.fit)
+    need(o.preset in X264_PRESETS, "output.preset", o.preset)
+    for name, t in (("title", s.title), ("subtitle", s.subtitle)):
+        need(bool(_COLOR.fullmatch(t.color)), f"{name}.color", t.color)
+        need(bool(_COLOR.fullmatch(t.outline_color)), f"{name}.outline_color", t.outline_color)
+        need(not any(c in t.font for c in ",\r\n{}\\"), f"{name}.font", t.font)  # ký tự phá dòng Style của ASS
+        need(1 <= t.font_size <= 1000 and 0 <= t.outline <= 100, f"{name}.font_size/outline",
+             (t.font_size, t.outline))
+    need(s.subtitle.max_words >= 1, "subtitle.max_words", s.subtitle.max_words)
+    v = s.voice
+    need(v.source in ("tts", "file"), "voice.source", v.source)
+    need(bool(_RATE.fullmatch(v.rate)), "voice.rate", v.rate)
+    need(bool(_PITCH.fullmatch(v.pitch)), "voice.pitch", v.pitch)
+    sc = s.scene
+    need(sc.character_side in ("left", "center", "right"), "scene.character_side", sc.character_side)
+    need(sc.lipsync in ("auto", "rhubarb", "loudness"), "scene.lipsync", sc.lipsync)
 
 
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),

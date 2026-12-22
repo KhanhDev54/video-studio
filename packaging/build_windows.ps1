@@ -1,5 +1,5 @@
 # Đóng gói Video Studio thành thư mục dist\VideoStudio (chạy trên Windows, trong thư mục repo):
-#   py -3 -m pip install -r requirements.txt pyinstaller
+#   py -3.12 -m pip install --require-hashes -r packaging\requirements-build.lock
 #   powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 $ErrorActionPreference = "Stop"
 python -m PyInstaller --noconfirm --clean --windowed --name VideoStudio `

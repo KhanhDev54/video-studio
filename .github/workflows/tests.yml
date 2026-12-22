@@ -6,6 +6,18 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Token của workflow chỉ cần đọc mã nguồn (upload-artifact không cần quyền ghi repo).
+permissions:
+  contents: read
+
+# Ghim phiên bản và checksum của công cụ tải về trong CI: file bị thay ở nguồn thì CI dừng ngay.
+# Cập nhật: đổi URL rồi chạy `sha256sum <file>` (hoặc Get-FileHash) để lấy checksum mới.
+env:
+  FFMPEG_WIN_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
+  FFMPEG_WIN_SHA256: B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD
+  RHUBARB_LINUX_SHA256: a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
+  RHUBARB_WINDOWS_SHA256: 62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac266d098d1fe3
+
 jobs:
   test:
     strategy:
@@ -17,34 +29,41 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "0"  # giữ mặc định code page của Windows để bắt lỗi encoding
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
       - name: Cài FFmpeg (Windows)
         if: runner.os == 'Windows'
         # choco có thể báo thành công khi feed lỗi (503) mà không cài gì, nên kiểm tra lại
-        # và dự phòng bằng bản build tĩnh trên GitHub Releases.
+        # và dự phòng bằng bản build tĩnh ghim phiên bản + checksum trên GitHub Releases.
         run: |
           for ($i = 1; $i -le 3; $i++) {
             choco install ffmpeg -y --no-progress
             if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { exit 0 }
             Start-Sleep -Seconds (10 * $i)
           }
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Invoke-WebRequest $env:FFMPEG_WIN_URL -OutFile ffmpeg.zip
+          if ((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash -ne $env:FFMPEG_WIN_SHA256) { throw "Sai checksum FFmpeg" }
           Expand-Archive ffmpeg.zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
           $bin = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
           Add-Content $env:GITHUB_PATH $bin
       - name: Cài FFmpeg và thư viện Qt (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libegl1 libgl1 libxkbcommon0 libdbus-1-3
-      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt pip-audit
+      - name: Kiểm tra lỗ hổng đã biết trong thư viện (pip-audit)
+        if: runner.os == 'Linux'
+        run: |
+          pip-audit -r requirements.txt
+          pip-audit --disable-pip --require-hashes -r packaging/requirements-build.lock
       - name: Tải Rhubarb Lip Sync (MIT) cho test khớp miệng
         shell: bash
         run: |
           os=$([ "$RUNNER_OS" = "Windows" ] && echo Windows || echo Linux)
           curl -sSL -o rhubarb.zip "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-$os.zip"
+          sum=$([ "$os" = "Windows" ] && echo "$RHUBARB_WINDOWS_SHA256" || echo "$RHUBARB_LINUX_SHA256")
+          echo "$sum  rhubarb.zip" | sha256sum -c -
           # Giải nén bằng Python: Git Bash trên runner Windows không còn sẵn lệnh unzip.
           python -c "import sys, zipfile; zipfile.ZipFile('rhubarb.zip').extractall(sys.argv[1])" "$RUNNER_TEMP/rhubarb"
           find "$RUNNER_TEMP/rhubarb" -type f -name rhubarb -exec chmod +x {} +  # zipfile không giữ quyền chạy
@@ -61,17 +80,18 @@ jobs:
     # Đóng gói .exe (PyInstaller), chạy tự kiểm tra trên chính bản đóng gói rồi tải lên Artifacts.
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
-      - run: python -m pip install -r requirements.txt pyinstaller
+      # Bản .exe dùng đúng phiên bản và hash trong file khoá (xem packaging/requirements-build.in).
+      - run: python -m pip install --require-hashes -r packaging/requirements-build.lock
       - name: Đóng gói
         run: powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
       - name: Tải FFmpeg cho bước tự kiểm tra (không đóng gói kèm)
         run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Invoke-WebRequest $env:FFMPEG_WIN_URL -OutFile ffmpeg.zip
+          if ((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash -ne $env:FFMPEG_WIN_SHA256) { throw "Sai checksum FFmpeg" }
           Expand-Archive ffmpeg.zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
           $bin = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
           "VSTUDIO_FFMPEG_DIR=$bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
@@ -80,7 +100,7 @@ jobs:
           $p = Start-Process dist\VideoStudio\VideoStudio.exe -ArgumentList "--selftest", "$env:RUNNER_TEMP\selftest.json", "tts" -Wait -PassThru
           Get-Content "$env:RUNNER_TEMP\selftest.json"
           if ($p.ExitCode -ne 0) { exit 1 }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: VideoStudio-windows
           path: dist/VideoStudio

@@ -16,7 +16,7 @@ from typing import Callable
 from . import captions, silence, transcribe, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
-from .settings import RenderSettings
+from .settings import RenderSettings, validate
 
 Progress = Callable[[float, str], None]
 
@@ -76,6 +76,8 @@ def prepare_voice(settings: RenderSettings, workdir: Path, cancel: threading.Eve
             raise ValueError(f"File thu âm {path.name} không có âm thanh")
         if settings.subtitle.transcribe and not settings.subtitle.srt_file.strip():  # mốc từng từ từ file thu
             words = transcribe.transcribe(path, settings.subtitle.whisper_model, cancel=cancel)
+            # Có kịch bản: giữ đúng chữ của kịch bản, chỉ lấy thời gian từ Whisper
+            words = captions.align_words(v.text, words) or words
             return VoiceTrack(path, duration, captions.group_words(words, settings.subtitle.max_words))
         return VoiceTrack(path, duration, captions.even_cues(v.text, duration, settings.subtitle.max_words))
     out = Path(workdir) / "voice.mp3"
@@ -224,6 +226,7 @@ def _speech_segments(ffmpeg: str, infos: dict, settings: RenderSettings,
 
 def check_inputs(settings: RenderSettings) -> None:
     """Kiểm tra file đầu vào trước khi dựng, để lỗi hiện ngay thay vì sau vài phút dựng."""
+    validate(settings)
     music = settings.audio.music_path.strip()
     if music and not Path(music).is_file():
         raise ValueError(f"Không tìm thấy file nhạc nền {music}")
