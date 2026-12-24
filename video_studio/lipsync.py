@@ -25,6 +25,7 @@ from __future__ import annotations
 import array
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -304,19 +305,151 @@ def mood_at(moods: list[tuple[float, str | None]], t: float) -> str | None:
     return current
 
 
+# Khung hình động (build_frames với `motion`) rộng và cao hơn hình gốc để có chỗ co giãn, nghiêng:
+# thêm PAD_X bề ngang mỗi bên và PAD_TOP phía trên (tính theo kích thước hình gốc). Đáy giữ nguyên.
+PAD_X, PAD_TOP = 0.15, 0.15
+_OPEN = {"X": 0.0, "A": 0.0, "B": 0.3, "G": 0.3, "F": 0.3, "C": 0.6, "E": 0.6, "H": 0.6, "D": 1.0}
+CROSSFADE = 0.14  # giây hoà giữa hai biểu cảm/tư thế, tránh tay "nhảy" sang tư thế mới
+
+
+@dataclass(frozen=True)
+class Motion:
+    """Chuyển động trong khung hình (co giãn, nghiêng) cho build_frames.
+
+    phase: lệch nhịp giữa các nhân vật; moves: (từ, đến, biểu cảm) như scenes.Actor.moves;
+    springy: độ "dẻo" (slime 1.6, con vật 1.0, nhân vật nửa người 0.35)."""
+    phase: float = 0.0
+    moves: tuple[tuple[float, float, str], ...] = ()
+    springy: float = 1.0
+
+
+def springiness(folder: Path) -> float:
+    """Độ dẻo mặc định của nhân vật: slime tạo bằng app nảy, bẹp nhiều hơn con vật thường."""
+    try:
+        cfg = json.loads((Path(folder) / "nhanvat.json").read_text(encoding="utf-8-sig"))
+        kind = cfg.get("tao_boi_app", {}).get("kind") if isinstance(cfg, dict) else None
+    except (OSError, ValueError, AttributeError):
+        kind = None
+    return 1.6 if kind == "slime" else 1.0
+
+
+def _gauss(x: float, width: float) -> float:
+    return math.exp(-(x / width) ** 2)
+
+
+def motion_at(m: Motion, t: float, mouth_open: float, lean: float) -> tuple[float, float, float]:
+    """(co giãn ngang, co giãn dọc, góc nghiêng độ) tại thời điểm t, quanh điểm giữa đáy hình.
+
+    Thở: phồng xẹp chậm; nói: vươn lên theo độ mở miệng; nghiêng nhẹ qua lại kèm `lean` (nghiêng về
+    phía người đang nói). Biểu cảm: vui nhảy (bẹp khi chạm đất, vươn dài khi bay), ngạc nhiên vươn cao
+    vụt lên, giận phồng người và run, buồn xẹp xuống."""
+    k = m.springy
+    sy = 1 + 0.014 * k * math.sin(2 * math.pi * t / 2.6 + m.phase) + 0.03 * k * mouth_open
+    sx = 1.0
+    angle = 1.1 * math.sin(2 * math.pi * t / 3.7 + m.phase * 1.3) + lean
+    for a, b, mood in m.moves:
+        if not a <= t < b:
+            continue
+        dt = t - a
+        if mood == "vui" and dt < 0.8:  # nhịp nhảy 0.4 s khớp _move_y của scenes (|sin(2π·1.25·t)|)
+            contact = min(dt % 0.4, 0.4 - dt % 0.4)
+            sy += -0.13 * k * _gauss(contact, 0.045) + 0.06 * k * abs(math.sin(2 * math.pi * 1.25 * dt))
+        elif mood == "ngac" and dt < 0.55:
+            sy += (-0.08 * k * _gauss(dt, 0.04)) + 0.11 * k * math.sin(math.pi * min(dt, 0.4) / 0.4) * (dt < 0.4)
+            sy += -0.04 * k * _gauss(dt - 0.47, 0.05)  # tiếp đất
+        elif mood == "gian":
+            env = max(0.0, 1 - dt / 0.6)
+            sx += 0.05 * k * min(1, dt / 0.08) * (0.4 + 0.6 * env)
+            sy -= 0.02 * k * min(1, dt / 0.08)
+            angle += 2.2 * env * math.sin(2 * math.pi * 9 * dt)
+        elif mood == "buon":
+            sy -= 0.045 * k * min(1, dt / 0.6)
+            angle *= 0.4  # buồn: ít lắc lư
+    sx += -(sy - 1) * 0.6  # giữ "thể tích": cao lên thì thon lại, bẹp xuống thì bè ra
+    return sx, sy, angle
+
+
+def _render_motion_frames(char: Character, states: list[tuple], times: list[float], motion: Motion,
+                          gazes: list[tuple[float, str | None]], ffmpeg: str, workdir: Path,
+                          folder: Path, cues_open: list[float]) -> None:
+    """Vẽ từng khung bằng QPainter: hình ghép của trạng thái (miệng, mắt, biểu cảm) đặt trong khung
+    có lề, co giãn và nghiêng quanh giữa đáy; đổi biểu cảm thì hoà hai hình trong CROSSFADE giây."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QImage, QPainter
+
+    images: dict[tuple, QImage] = {}
+
+    def image(st) -> QImage:
+        if st not in images:
+            images[st] = QImage(str(_compose(char, st[0], st[1], ffmpeg, workdir, st[2], st[3])))
+        return images[st]
+
+    first = image(states[0])
+    w0, h0 = first.width(), first.height()
+    W, H = int(w0 * (1 + 2 * PAD_X)) // 2 * 2, int(h0 * (1 + PAD_TOP)) // 2 * 2
+    pivot = QPointF(W / 2, H)
+    # 1. Tính trước biến đổi của từng khung (tuần tự vì nghiêng, độ mở miệng được làm mượt dần).
+    lean, opened = 0.0, 0.0
+    prev, fade_from, fade_start = states[0], None, -1.0
+    fps_dt = times[1] - times[0] if len(times) > 1 else 0.04
+    plan = []
+    for n, (t, st) in enumerate(zip(times, states)):
+        if st[2] != prev[2]:  # đổi biểu cảm/tư thế (không tính miệng, chớp mắt): hoà từ hình cũ
+            fade_from, fade_start = prev, t
+        prev = st
+        target = {"l": -2.4, "r": 2.4}.get(mood_at(gazes, t), 0.0) * (1 if st[2] is None else 0.5)
+        lean += (target - lean) * min(1.0, fps_dt * 6)  # nghiêng dần về phía người đang nói
+        opened += (cues_open[n] - opened) * min(1.0, fps_dt * 18)
+        mix = (t - fade_start) / CROSSFADE if fade_from is not None else 1.0
+        plan.append((n, st, fade_from if mix < 1 else None, mix, motion_at(motion, t, opened, lean)))
+    for _n, st, old, _m, _t in plan:  # nạp ảnh trước khi vẽ song song
+        image(st)
+        if old is not None:
+            image(old)
+
+    # 2. Vẽ và ghi khung song song (QPainter trên ảnh riêng của mỗi luồng là an toàn).
+    def draw(item) -> None:
+        n, st, old, mix, (sx, sy, angle) = item
+        frame = QImage(W, H, QImage.Format.Format_ARGB32_Premultiplied)
+        frame.fill(Qt.GlobalColor.transparent)
+        p = QPainter(frame)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.translate(pivot)
+        p.rotate(angle)
+        p.scale(sx, sy)
+        p.translate(-w0 / 2, -h0)
+        if old is not None:
+            p.drawImage(0, 0, images[old])
+            p.setOpacity(mix)
+        p.drawImage(0, 0, images[st])
+        p.end()
+        if not frame.save(str(folder / f"f_{n:05d}.png"), "PNG", 70):  # nén vừa: nhanh và nhỏ (~0.1 MB)
+            raise OSError(f"Không ghi được khung hình vào {folder}")
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        list(pool.map(draw, plan))
+
+
 def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: int, ffmpeg: str,
                  workdir: Path, seed: int = 0, moods: list[tuple[float, str | None]] = (),
-                 gazes: list[tuple[float, str | None]] = ()) -> Path:
+                 gazes: list[tuple[float, str | None]] = (), motion: Motion | None = None) -> Path:
     """Ghép sẵn body + miệng (+ mắt nhắm) thành PNG rồi tạo chuỗi khung f_00000.png... (hard link,
     không tốn dung lượng) đúng `fps`. Trả về mẫu đường dẫn dùng với `-framerate fps -i`.
     Dùng chuỗi khung thay cho concat demuxer vì cách concat xử lý thời lượng ảnh khác nhau
-    giữa các bản FFmpeg."""
+    giữa các bản FFmpeg.
+
+    `motion`: vẽ từng khung có co giãn, nghiêng, hoà biểu cảm (khung rộng hơn hình gốc, xem PAD_X,
+    PAD_TOP). Không có `motion`: khung giữ nguyên kích thước hình gốc, chỉ đổi miệng và mắt."""
     blinks = blink_times(duration, seed) if char.blink or any(m.blink for m in char.moods.values()) else []
     moods = sorted(moods, key=lambda m: m[0])
     gazes = sorted(gazes, key=lambda g: g[0])
     workdir.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"char_{seed:03d}_", dir=workdir))  # không đè khung của lần gọi khác
     composed: dict[tuple[str, bool, str | None], Path] = {}
+    states: list[tuple] = []
+    times: list[float] = []
+    opens: list[float] = []
     i = 0
     for n in range(max(1, round(duration * fps))):
         t = (n + 0.5) / fps
@@ -330,6 +463,11 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
             closed = False
         look = mood_at(gazes, t) if mood is None and not closed else None  # mặt biểu cảm: không liếc
         st = (char.mouth_for(shape), closed, mood, look if look in char.looks else None)
+        if motion is not None:
+            states.append(st)
+            times.append(t)
+            opens.append(_OPEN.get(shape, 0.3))
+            continue
         if st not in composed:
             composed[st] = _compose(char, st[0], st[1], ffmpeg, workdir, st[2], st[3])
         frame = folder / f"f_{n:05d}.png"
@@ -337,6 +475,8 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
             os.link(composed[st], frame)
         except OSError:  # ổ đĩa không hỗ trợ hard link
             shutil.copyfile(composed[st], frame)
+    if motion is not None:
+        _render_motion_frames(char, states, times, motion, gazes, ffmpeg, workdir, folder, opens)
     return folder / "f_%05d.png"
 
 

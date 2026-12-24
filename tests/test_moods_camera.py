@@ -240,3 +240,36 @@ def test_greeting_scene_is_a_closeup(cast_dir, bg, tmp_path, monkeypatch):
     s.scene.intro = "Chào các bạn!"
     scenes.render_scenes(s, tmp_path / "chào.mp4")
     assert [c["focus"] for c in calls] == [0, None]  # cảnh chào quay cận, cảnh thường toàn cảnh
+
+
+def test_motion_squash_and_stretch():
+    m = lipsync.Motion(0.0, ((1.0, 3.0, "vui"), (4.0, 5.0, "ngac"), (6.0, 8.0, "buon")), 1.0)
+    sx, sy, _a = lipsync.motion_at(m, 1.0, 0.0, 0.0)  # chạm đất lúc bắt đầu nhảy: bẹp và bè ra
+    assert sy < 0.92 and sx > 1.04
+    _sx, sy, _a = lipsync.motion_at(m, 1.2, 0.0, 0.0)  # giữa cú nhảy: vươn dài
+    assert sy > 1.03
+    assert lipsync.motion_at(m, 4.2, 0.0, 0.0)[1] > 1.08  # ngạc nhiên: vươn cao
+    assert lipsync.motion_at(m, 7.5, 0.0, 0.0)[1] < 0.97  # buồn: xẹp xuống
+    talk = lipsync.motion_at(lipsync.Motion(), 0.0, 1.0, 0.0)[1] - lipsync.motion_at(lipsync.Motion(), 0.0, 0.0, 0.0)[1]
+    assert talk > 0.02  # mở miệng to thì người vươn lên
+    stiff = lipsync.Motion(0.0, ((1.0, 3.0, "vui"),), 0.35)
+    assert lipsync.motion_at(stiff, 1.0, 0.0, 0.0)[1] > 0.95  # nhân vật nửa người co giãn rất ít
+    assert lipsync.motion_at(lipsync.Motion(), 0.0, 0.0, 2.4)[2] > 2  # nghiêng về phía người đang nói
+
+
+def test_motion_frames_are_padded_and_crossfade(cast_dir, tmp_path):
+    char = lipsync.load_cast(cast_dir)["mầm"].character
+    from PySide6.QtGui import QImage
+
+    body = QImage(str(char.body))
+    pattern = lipsync.build_frames(char, [], 1.0, 20, "ffmpeg", tmp_path, seed=3,
+                                   moods=[(0.5, "gian")], motion=lipsync.Motion(0.0, ((0.5, 1.0, "gian"),), 1.6))
+    frames = sorted(Path(pattern).parent.glob("f_*.png"))
+    assert len(frames) == 20
+    first = QImage(str(frames[0]))
+    assert first.width() == int(body.width() * (1 + 2 * lipsync.PAD_X)) // 2 * 2
+    assert first.height() == int(body.height() * (1 + lipsync.PAD_TOP)) // 2 * 2
+    assert len({f.read_bytes() for f in frames}) == 20  # khung nào cũng chuyển động
+    assert sum(f.stat().st_size for f in frames) / 20 < 400_000  # PNG được nén, không làm đầy ổ đĩa
+    assert lipsync.springiness(char.body.parent) == 1.6
+    assert lipsync.springiness(lipsync.load_cast(cast_dir)["mèo"].character.body.parent) == 1.0

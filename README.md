@@ -13,7 +13,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Hoạt hình theo cảnh** (tab Hoạt hình): viết kịch bản, mỗi đoạn là một cảnh gắn một ảnh (nhân vật/bối cảnh bạn tự vẽ hoặc có quyền dùng). App đọc lời từng cảnh, cho ảnh chuyển động (zoom, lia), mờ chuyển cảnh, thêm phụ đề, tiêu đề, nhạc nền.
 - **Hội thoại nhiều nhân vật**: kịch bản dạng `Mèo: lời thoại`, mỗi nhân vật có giọng (giọng, tốc độ, cao độ), vị trí và khẩu hình riêng; ai nói thì miệng người đó cử động.
 - **Tạo nhân vật ngay trong app** (nút "Tạo nhân vật…" ở tab Hoạt hình): người nét vẽ tay (bộ Notionists, CC0: 64 kiểu tóc, 25 kiểu áo, tay, kính, râu) hoặc con vật hoạt hình; tự tô màu, vẽ đủ 9 khẩu hình và mắt nhắm.
-- Nhân vật thở nhẹ và nhún đầu khi nói (tắt được).
+- Nhân vật chuyển động mềm như thạch (tắt được): phồng xẹp khi thở, vươn người theo lời nói, lắc lư nhẹ, nghiêng về phía người đang nói; nhảy thì bẹp khi chạm đất và vươn dài khi bay; đổi biểu cảm thì hoà dần thay vì đổi phắt. Slime dẻo hơn con vật; nhân vật nửa người co giãn rất ít.
 - **Biểu cảm và động tác**: ghi `Mèo (vui): lời` trong kịch bản để đổi mặt và tư thế tay (vui, buồn, giận, ngạc nhiên), kèm động tác: vui nhảy, ngạc nhiên giật nảy, giận rung người, buồn chùng xuống. Người đang nghe liếc mắt nhìn người đang nói.
 - **Tự đoán biểu cảm**: câu không ghi biểu cảm thì app đoán từ lời: "Hả?!", "Ơ...", "Trời ơi" → ngạc nhiên; "Hihi", "Tuyệt vời" → vui; "Huhu", "Xin lỗi" → buồn; "Hừ", "Bực quá", "!!!" → giận. Tắt được ở tab Hoạt hình.
 - **Linh vật chào mở đầu và kết thúc**: điền câu chào (vd. "Chào các bạn, mình là Mầm đây!") và câu kết (vd. "Nhớ bấm đăng ký kênh nhé!"), app tự thêm cảnh linh vật vui vẻ vẫy tay nói câu đó ở đầu và cuối video.
