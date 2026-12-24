@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from .. import character_maker as cm
 from .. import notionists as nt
+from ..lipsync import EMOTIONS
 from ..voice import VIETNAMESE_VOICES
 
 TALK = "XBCDCBXECBDCX"  # chuỗi khẩu hình để xem trước nhân vật đang nói
@@ -29,6 +30,15 @@ class CharacterDialog(QDialog):
         self.saved: Path | None = None
         self._frame = 0
 
+        self.mascot = QComboBox()
+        self.mascot.addItem("Tự chọn", "")
+        for key, cfg in cm.MASCOTS.items():
+            self.mascot.addItem(f"Slime {key} ({cm.ACCESSORIES[cfg['accessory']].lower()})", key)
+        self.mascot.currentIndexChanged.connect(self._apply_mascot)
+        self.mood = QComboBox()
+        self.mood.addItem("Bình thường", None)
+        for key, label in EMOTIONS.items():
+            self.mood.addItem(label, key)
         self.name = QLineEdit("Mèo")
         self.kind = QComboBox()
         for key, label in cm.KINDS.items():
@@ -72,6 +82,7 @@ class CharacterDialog(QDialog):
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         form = QFormLayout()
+        form.addRow("Mẫu linh vật", self.mascot)
         form.addRow("Tên (dùng trong kịch bản)", self.name)
         form.addRow("Loài", self.kind)
         form.addRow("Màu lông / da", self.color)
@@ -96,13 +107,18 @@ class CharacterDialog(QDialog):
         btns.addStretch()
         btns.addWidget(save)
 
+        side = QVBoxLayout()
+        side.addWidget(self.preview)
+        side.addWidget(QLabel("Xem biểu cảm"))
+        side.addWidget(self.mood)
+        side.addStretch()
         top = QHBoxLayout()
         top.addLayout(form)
-        top.addWidget(self.preview)
+        top.addLayout(side)
         root = QVBoxLayout(self)
         root.addLayout(top)
-        root.addWidget(QLabel("Nhân vật được vẽ sẵn đủ khẩu hình để nhép miệng. Thư mục tạo ra có thể "
-                              "sửa tiếp bằng phần mềm vẽ bất kỳ."))
+        root.addWidget(QLabel("Nhân vật được vẽ sẵn đủ khẩu hình để nhép miệng và 4 biểu cảm (kịch bản ghi "
+                              "\"Tên (vui): lời\"). Thư mục tạo ra có thể sửa tiếp bằng phần mềm vẽ bất kỳ."))
         root.addLayout(btns)
 
         # Vẽ lại sau khi ngừng chỉnh một chút: kiểu nét vẽ tay mất khoảng 1 giây để dựng.
@@ -124,6 +140,11 @@ class CharacterDialog(QDialog):
         self._timer.start(120)
         self.set_spec(cm.CharacterSpec("Lan", cm.HAND_DRAWN, nt.SKIN[0], "#90CAF9", "#3B2A20",
                                        parts=nt.default_parts()))
+
+    def _apply_mascot(self) -> None:
+        key = self.mascot.currentData()
+        if key:
+            self.set_spec(cm.mascot_spec(key))
 
     # ----- thông số <-> giao diện -----
     def _update_fields(self) -> None:
@@ -188,7 +209,8 @@ class CharacterDialog(QDialog):
 
     def _tick(self) -> None:
         self._frame += 1
-        img = cm.compose(self._layers, TALK[self._frame % len(TALK)], self._frame % 30 in (0, 1))
+        img = cm.compose(self._layers, TALK[self._frame % len(TALK)], self._frame % 30 in (0, 1),
+                         self.mood.currentData())
         self.preview.setPixmap(QPixmap.fromImage(img).scaled(
             self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 

@@ -121,7 +121,8 @@ def _render_segment(ffmpeg: str, seg: Segment, has_audio: bool, settings: Render
 
 def finish_video(ffmpeg: str, work: Path, parts: list[Path], duration: float, cues: list[captions.Cue],
                  settings: RenderSettings, base_volume: float, extra_audio: list[tuple[Path, float]],
-                 cancel: threading.Event | None, voice_index: int | None = None) -> Path:
+                 cancel: threading.Event | None, voice_index: int | None = None,
+                 bubbles: list[captions.Bubble] = ()) -> Path:
     """Nối các đoạn (cùng codec) trong `work`, vẽ tiêu đề + phụ đề, trộn âm thanh của đoạn
     (âm lượng base_volume) với các track thêm và nhạc nền. `voice_index` là vị trí track lời đọc
     (0 = âm thanh của đoạn, 1.. = extra_audio) để hạ nhạc nền khi có lời. Trả về file trong `work`."""
@@ -130,7 +131,8 @@ def finish_video(ffmpeg: str, work: Path, parts: list[Path], duration: float, cu
           "-c", "copy", "base.mp4"], cancel, cwd=work)
 
     o = settings.output
-    ass = captions.build_ass(o.width, o.height, duration, settings.title, settings.subtitle, cues)
+    ass = captions.build_ass(o.width, o.height, duration, settings.title, settings.subtitle, cues,
+                             bubbles=bubbles)
     (work / "captions.ass").write_text(ass, encoding="utf-8")
 
     a = settings.audio

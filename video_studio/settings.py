@@ -102,6 +102,7 @@ class SceneSettings:
     character_height: float = 0.55  # chiều cao nhân vật so với khung hình
     character_motion: bool = True  # nhân vật thở nhẹ và nhún khi nói
     lipsync: str = "auto"  # "auto" (Rhubarb nếu có), "rhubarb" hoặc "loudness"
+    camera: str = "fixed"  # "fixed": toàn cảnh; "closeup": hội thoại quay cận người nói + ô người nghe
     thumbnail: bool = True  # tạo ảnh bìa YouTube <tên>_thumbnail.jpg từ cảnh đầu
     thumbnail_text: str = ""  # chữ trên ảnh bìa; trống = dùng tiêu đề
     also_shorts: bool = False  # xuất thêm bản 9:16 cho YouTube Shorts khi khung chính không phải 9:16
@@ -203,6 +204,7 @@ def validate(s: "RenderSettings") -> None:
     sc = s.scene
     need(sc.character_side in ("left", "center", "right"), "scene.character_side", sc.character_side)
     need(sc.lipsync in ("auto", "rhubarb", "loudness"), "scene.lipsync", sc.lipsync)
+    need(sc.camera in ("fixed", "closeup"), "scene.camera", sc.camera)
 
 
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),

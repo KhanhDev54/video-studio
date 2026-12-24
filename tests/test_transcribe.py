@@ -53,7 +53,7 @@ def test_footage_speech_is_transcribed_after_cutting(tmp_path, monkeypatch):
 
     real_build = pipeline.captions.build_ass
     monkeypatch.setattr(transcribe, "transcribe", fake)
-    monkeypatch.setattr(pipeline.captions, "build_ass", lambda *a: seen.setdefault("cues", a[-1]) and real_build(*a))
+    monkeypatch.setattr(pipeline.captions, "build_ass", lambda *a, **k: seen.setdefault("cues", a[-1]) and real_build(*a, **k))
     s = _settings()
     s.cut.target_duration, s.cut.min_seg, s.cut.max_seg = 2, 1, 1
     out = pipeline.render_one([clip], s, tmp_path / "out.mp4", seed=1)

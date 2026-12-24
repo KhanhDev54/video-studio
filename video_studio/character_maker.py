@@ -2,7 +2,8 @@
 
 Chọn loài, màu, kiểu mắt, phụ kiện -> vẽ ra bộ PNG đúng định dạng của lipsync.Character:
 body.png, mouth_X.png ... mouth_H.png (đủ 9 khẩu hình Rhubarb) và blink.png, kèm nhanvat.json
-chứa giọng đọc. Vẽ bằng QPainter của PySide6 nên không cần thêm thư viện nào."""
+chứa giọng đọc. Mỗi biểu cảm (vui, buồn, giận, ngạc nhiên) có thêm body_<bc>.png (mặt và tư thế
+tay riêng), blink_<bc>.png và mouth_X_<bc>.png (miệng lúc nghỉ). Vẽ bằng QPainter của PySide6 nên không cần thêm thư viện nào."""
 
 from __future__ import annotations
 
@@ -15,21 +16,25 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
-from .lipsync import SHAPES
+from .lipsync import EMOTIONS, SHAPES
 from .settings import _WINDOWS_RESERVED
 
 W, H = 600, 900  # khung hình nhân vật (dọc), mọi lớp PNG cùng kích thước
 
-KINDS = {"nguoi_ve_tay": "Người (nét vẽ tay)", "meo": "Mèo", "cho": "Chó", "tho": "Thỏ", "gau": "Gấu",
-         "nguoi": "Người (hoạt hình)", "quai_vat": "Quái vật"}
+KINDS = {"nguoi_ve_tay": "Người (nét vẽ tay)", "slime": "Slime", "meo": "Mèo", "cho": "Chó", "tho": "Thỏ",
+         "gau": "Gấu", "nguoi": "Người (hoạt hình)", "quai_vat": "Quái vật"}
 HAND_DRAWN = "nguoi_ve_tay"  # bộ Notionists (CC0), xem notionists.py; các loài còn lại app tự vẽ
 EYES = {"tron": "Tròn", "long_lanh": "To long lanh", "cham": "Chấm nhỏ"}
-ACCESSORIES = {"none": "Không", "no": "Nơ", "kinh": "Kính", "mu": "Mũ", "khan": "Khăn quàng"}
+ACCESSORIES = {"none": "Không", "no": "Nơ", "kinh": "Kính", "mu": "Mũ", "khan": "Khăn quàng",
+               "vuong_mien": "Vương miện", "tai_nghe": "Tai nghe", "mam_la": "Mầm lá", "no_co": "Nơ cổ"}
+# Tư thế tay theo biểu cảm: góc xoay (độ) của tay trái, tay phải. 0 = buông thõng.
+POSES = {None: (0, 0), "vui": (0, -150), "buon": (-6, 6), "gian": (25, -25), "ngac": (150, -150)}
 
 # Bảng màu gợi ý cho nút "Ngẫu nhiên"
 FUR = ["#F4A340", "#8D6E63", "#BDBDBD", "#FFFFFF", "#5D4037", "#F6D7A7", "#424242", "#E0A96D"]
 SKIN = ["#FFDBB4", "#F1C27D", "#E0AC69", "#C68642", "#8D5524"]
 BRIGHT = ["#7E57C2", "#26A69A", "#EF5350", "#42A5F5", "#9CCC65", "#FFCA28", "#EC407A"]
+SLIME = ["#7ED957", "#4FC3F7", "#FF8AB3", "#B388FF", "#FFB74D", "#4DD0C4"]
 HAIR = ["#3B2A20", "#1C1C1C", "#A0522D", "#E6C27A", "#B03A2E"]
 
 EYE_L, EYE_R, EYE_Y = 225, 375, 285
@@ -52,6 +57,24 @@ class CharacterSpec:
     parts: dict[str, str] = field(default_factory=dict)  # bộ phận đã chọn cho kiểu "nét vẽ tay"
 
 
+# Linh vật slime dựng sẵn (nút "Mẫu linh vật" trong cửa sổ Tạo nhân vật). Tên đổi tuỳ ý.
+MASCOTS = {
+    "Mầm": dict(color="#7ED957", accessory="mam_la", eyes="tron", pitch="+20Hz"),
+    "Bíp": dict(color="#4FC3F7", accessory="tai_nghe", eyes="long_lanh", pitch="+10Hz",
+                voice="vi-VN-NamMinhNeural"),
+    "Dâu": dict(color="#FF8AB3", accessory="no", eyes="long_lanh", pitch="+30Hz"),
+    "Vương": dict(color="#B388FF", accessory="vuong_mien", eyes="tron", pitch="+0Hz",
+                  voice="vi-VN-NamMinhNeural"),
+    "Cam": dict(color="#FFB74D", accessory="mu", eyes="cham", pitch="+15Hz", voice="vi-VN-NamMinhNeural"),
+    "Ngọc": dict(color="#4DD0C4", accessory="kinh", eyes="tron", pitch="+5Hz"),
+}
+
+
+def mascot_spec(name: str) -> CharacterSpec:
+    """Thông số linh vật slime dựng sẵn theo tên trong MASCOTS."""
+    return CharacterSpec(name=name, kind="slime", accent="#FFFFFF", **MASCOTS[name])
+
+
 def random_spec(seed: int | None = None, name: str = "Nhân vật") -> CharacterSpec:
     rng = random.Random(seed)
     kind = rng.choice(list(KINDS))
@@ -61,7 +84,8 @@ def random_spec(seed: int | None = None, name: str = "Nhân vật") -> Character
         from . import notionists as nt
         return CharacterSpec(name=name, kind=kind, color=rng.choice(nt.SKIN), accent=rng.choice(nt.SHIRT),
                              hair=rng.choice(nt.HAIR), parts=nt.random_parts(rng), **voice)
-    color = rng.choice(SKIN if kind == "nguoi" else BRIGHT if kind == "quai_vat" else FUR)
+    color = rng.choice(SKIN if kind == "nguoi" else BRIGHT if kind == "quai_vat" else
+                       SLIME if kind == "slime" else FUR)
     accent = rng.choice(BRIGHT if kind == "nguoi" else ["#FFFFFF", "#FFF3E0", "#FCE4EC", "#F5F5F5"])
     return CharacterSpec(
         name=name, kind=kind, color=color, accent=accent, hair=rng.choice(HAIR),
@@ -130,7 +154,17 @@ def _draw_ears_back(p: QPainter, s: CharacterSpec):
             _ellipse(p, x0, 270, 50, 75, c)
 
 
-def _draw_body(p: QPainter, s: CharacterSpec):
+def _arm(p: QPainter, pivot: tuple[float, float], angle: float, draw) -> None:
+    """Vẽ một tay xoay quanh vai `pivot`."""
+    p.save()
+    p.translate(*pivot)
+    p.rotate(angle)
+    p.translate(-pivot[0], -pivot[1])
+    draw()
+    p.restore()
+
+
+def _draw_body(p: QPainter, s: CharacterSpec, mood: str | None = None):
     c, a = QColor(s.color), QColor(s.accent)
     human = s.kind == "nguoi"
     limb = a if human else c
@@ -141,15 +175,69 @@ def _draw_body(p: QPainter, s: CharacterSpec):
     p.drawRoundedRect(QRectF(165, 445, 270, 335), 110, 110)
     if not human:
         _ellipse(p, 220, 515, 160, 225, a, outline=None)
-    for x0 in (110, 410):
-        _ellipse(p, x0, 480, 80, 230, limb)
-    if human:  # bàn tay
-        for x0 in (118, 418):
-            _ellipse(p, x0, 670, 64, 64, c)
+    for x0, angle in zip((110, 410), POSES.get(mood, (0, 0))):
+        def draw(x0=x0):
+            _ellipse(p, x0, 480, 80, 230, limb)
+            if human:  # bàn tay
+                _ellipse(p, x0 + 8, 670, 64, 64, c)
+        _arm(p, (x0 + 40, 500), angle, draw)
+
+
+SLIME_DY = 185  # slime thấp và bè: mặt (mắt, miệng, phụ kiện) dời xuống so với các loài khác
+
+
+def face_offset(s: CharacterSpec) -> float:
+    """Độ dời dọc của mặt so với EYE_Y/MOUTH (khẩu hình và mắt nhắm dời theo)."""
+    return SLIME_DY if s.kind == "slime" else 0
+
+
+def _slime_path() -> QPainterPath:
+    """Khối thạch: đỉnh tròn, hai bên chảy bè ra, đáy gợn sóng."""
+    path = QPainterPath(QPointF(25, 815))
+    path.cubicTo(QPointF(25, 720), QPointF(95, 690), QPointF(100, 560))
+    path.cubicTo(QPointF(105, 400), QPointF(190, 305), QPointF(300, 305))
+    path.cubicTo(QPointF(410, 305), QPointF(495, 400), QPointF(500, 560))
+    path.cubicTo(QPointF(505, 690), QPointF(575, 720), QPointF(575, 815))
+    # đáy gợn sóng (phải -> trái)
+    path.cubicTo(QPointF(578, 865), QPointF(510, 880), QPointF(475, 858))
+    path.cubicTo(QPointF(440, 885), QPointF(390, 885), QPointF(360, 862))
+    path.cubicTo(QPointF(320, 890), QPointF(275, 890), QPointF(240, 862))
+    path.cubicTo(QPointF(205, 885), QPointF(155, 885), QPointF(125, 858))
+    path.cubicTo(QPointF(90, 880), QPointF(22, 865), QPointF(25, 815))
+    return path
+
+
+def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None):
+    c = QColor(s.color)
+    _ellipse(p, 15, 845, 570, 45, QColor(0, 0, 0, 40), outline=None)  # bóng đổ
+    path = _slime_path()
+    _style(p, c, c.darker(150), 8)
+    p.drawPath(path)
+    # vùng tối ở đáy cho cảm giác khối; vùng mặt giữ đúng màu gốc (mắt nhắm phủ màu gốc lên)
+    p.save()
+    p.setClipPath(path)
+    _ellipse(p, -60, 735, 720, 260, QColor(c).darker(115), outline=None)
+    p.restore()
+    p.setPen(QPen(QColor(c).darker(150), 8))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    # bóng sáng kiểu thạch
+    _ellipse(p, 165, 345, 85, 46, QColor(255, 255, 255, 170), outline=None)
+    _ellipse(p, 258, 330, 24, 20, QColor(255, 255, 255, 170), outline=None)
+    _ellipse(p, 120, 640, 22, 60, QColor(255, 255, 255, 90), outline=None)
+    for x0, y0, r in ((440, 700, 16), (200, 770, 13), (470, 770, 10)):  # bọt nhỏ
+        _ellipse(p, x0, y0, r, r, QColor(255, 255, 255, 110), outline=None)
+    # tay thạch nhỏ hai bên (đổi tư thế theo biểu cảm)
+    for x0, angle in zip((55, 475), POSES.get(mood, (0, 0))):
+        _arm(p, (x0 + 35, 650), angle, lambda x0=x0: _ellipse(p, x0, 630, 70, 115, c, c.darker(150), 7))
 
 
 def _draw_head(p: QPainter, s: CharacterSpec):
     c = QColor(s.color)
+    if s.kind == "slime":  # thân và đầu là một khối, chỉ vẽ má hồng
+        for x0 in (150, 390):
+            _ellipse(p, x0, 330, 60, 34, QColor(255, 105, 140, 90), outline=None)
+        return
     _ellipse(p, 100, 120, 400, 360, c)
     if s.kind == "cho":  # tai cụp phủ hai bên đầu
         ear = QColor(s.color).darker(135)
@@ -178,7 +266,23 @@ def _draw_head(p: QPainter, s: CharacterSpec):
         _ellipse(p, x0, 330, 60, 34, QColor(255, 105, 140, 90), outline=None)
 
 
-def _draw_eyes(p: QPainter, s: CharacterSpec):
+def _draw_eyes(p: QPainter, s: CharacterSpec, mood: str | None = None):
+    if mood == "vui":  # mắt cười cong
+        for cx in (EYE_L, EYE_R):
+            _style(p, None, "#2B2B2B", 9)
+            p.drawArc(QRectF(cx - 32, EYE_Y - 15, 64, 50), 20 * 16, 140 * 16)
+        return
+    if mood == "ngac":  # mắt mở to, con ngươi nhỏ
+        for cx in (EYE_L, EYE_R):
+            _ellipse(p, cx - 44, EYE_Y - 50, 88, 100, "#FFFFFF", "#2B2B2B", 5)
+            _ellipse(p, cx - 9, EYE_Y - 10, 18, 20, "#1E1E1E", outline=None)
+        return
+    if mood == "buon":  # mắt nhỏ, nhìn xuống
+        for cx in (EYE_L, EYE_R):
+            _ellipse(p, cx - 30, EYE_Y - 30, 60, 70, "#FFFFFF", "#2B2B2B", 5)
+            _ellipse(p, cx - 15, EYE_Y - 2, 30, 34, "#1E1E1E", outline=None)
+            _ellipse(p, cx - 7, EYE_Y + 4, 10, 10, "#FFFFFF", outline=None)
+        return
     for cx in (EYE_L, EYE_R):
         if s.eyes == "cham":
             _ellipse(p, cx - 16, EYE_Y - 22, 32, 44, "#1E1E1E", outline=None)
@@ -194,8 +298,51 @@ def _draw_eyes(p: QPainter, s: CharacterSpec):
             _ellipse(p, cx - 9, EYE_Y - 8, 12, 12, "#FFFFFF", outline=None)
 
 
-def _eye_box(s: CharacterSpec) -> tuple[float, float]:
+def _eye_box(s: CharacterSpec, mood: str | None = None) -> tuple[float, float]:
+    if mood == "ngac":
+        return 48, 54
+    if mood == "buon":
+        return 34, 44
     return {"cham": (20, 26), "long_lanh": (46, 52)}.get(s.eyes, (39, 44))
+
+
+def _draw_mood_marks(p: QPainter, s: CharacterSpec, mood: str | None):
+    """Lông mày và dấu hiệu đi kèm biểu cảm: má đỏ, giọt nước mắt, dấu giận, tia ngạc nhiên."""
+    if mood is None:
+        return
+    _style(p, None, "#2B2B2B", 11)
+    for cx, sx in ((EYE_L, -1), (EYE_R, 1)):
+        if mood == "buon":  # đầu trong nhướng lên
+            p.drawLine(QPointF(cx - sx * 35, EYE_Y - 85), QPointF(cx + sx * 40, EYE_Y - 62))
+        elif mood == "gian":  # chau mày hình chữ V
+            p.drawLine(QPointF(cx - sx * 35, EYE_Y - 50), QPointF(cx + sx * 40, EYE_Y - 82))
+        elif mood == "ngac":
+            p.drawArc(QRectF(cx - 40, EYE_Y - 110, 80, 40), 30 * 16, 120 * 16)
+    if mood == "gian":  # mi trên sụp: phủ nửa trên của mắt
+        rx, ry = _eye_box(s)
+        for cx in (EYE_L, EYE_R):
+            _ellipse(p, cx - rx - 3, EYE_Y - ry - 6, rx * 2 + 6, ry * 0.9, _face_color(s), outline=None)
+    if mood in ("vui", "gian"):
+        blush = QColor(255, 80, 120, 140) if mood == "vui" else QColor(230, 40, 40, 120)
+        for x0 in (140, 385):
+            _ellipse(p, x0, 325, 75, 42, blush, outline=None)
+    if mood == "buon":
+        _style(p, QColor("#64B5F6"), QColor("#1E88E5"), 4)
+        t = QPainterPath(QPointF(EYE_R + 20, EYE_Y + 40))
+        t.quadTo(QPointF(EYE_R + 42, EYE_Y + 80), QPointF(EYE_R + 20, EYE_Y + 88))
+        t.quadTo(QPointF(EYE_R - 2, EYE_Y + 80), QPointF(EYE_R + 20, EYE_Y + 40))
+        p.drawPath(t)
+    elif mood == "gian":  # dấu giận kiểu truyện tranh
+        _style(p, None, "#E53935", 9)
+        cx0, cy0 = 470, 140
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p.drawLine(QPointF(cx0 + sx * 25, cy0 + sy * 8), QPointF(cx0 + sx * 8, cy0 + sy * 8))
+                p.drawLine(QPointF(cx0 + sx * 8, cy0 + sy * 8), QPointF(cx0 + sx * 8, cy0 + sy * 25))
+    elif mood == "ngac":
+        _style(p, None, "#FFB300", 10)
+        for a, b in (((480, 100), (510, 50)), ((505, 140), (560, 120)), ((450, 80), (455, 25))):
+            p.drawLine(QPointF(*a), QPointF(*b))
 
 
 def _draw_glasses(p: QPainter):
@@ -220,6 +367,33 @@ def _draw_accessory(p: QPainter, s: CharacterSpec):
         p.drawRoundedRect(QRectF(140, 130, 320, 34), 17, 17)
         _style(p, QColor("#E84A5F"), outline=None)
         p.drawRect(QRectF(204, 108, 192, 20))
+    elif s.accessory == "vuong_mien":
+        gold = QColor("#FFC93C")
+        _poly(p, [(205, 150), (215, 60), (255, 110), (300, 45), (345, 110), (385, 60), (395, 150)], gold)
+        for x0, col in ((240, "#E84A5F"), (288, "#42A5F5"), (336, "#E84A5F")):
+            _ellipse(p, x0, 115, 24, 24, col, outline=None)
+    elif s.accessory == "tai_nghe":
+        band = QColor("#37474F")
+        _style(p, None, band, 22)
+        p.drawArc(QRectF(95, 90, 410, 380), 15 * 16, 150 * 16)
+        for x0 in (70, 470):
+            _style(p, QColor("#E84A5F"), band, 7)
+            p.drawRoundedRect(QRectF(x0, 230, 60, 120), 24, 24)
+    elif s.accessory == "mam_la":
+        _style(p, None, "#5D4037", 9)
+        p.drawLine(QPointF(300, 130), QPointF(300, 70))
+        leaf = QColor("#66BB6A")
+        for sx in (-1, 1):
+            path = QPainterPath(QPointF(300, 80))
+            path.cubicTo(QPointF(300 + sx * 30, 30), QPointF(300 + sx * 90, 40), QPointF(300 + sx * 95, 60))
+            path.cubicTo(QPointF(300 + sx * 80, 95), QPointF(300 + sx * 30, 100), QPointF(300, 80))
+            _style(p, leaf)
+            p.drawPath(path)
+    elif s.accessory == "no_co":
+        red = QColor("#E84A5F")
+        _poly(p, [(300, 480), (240, 450), (240, 510)], red)
+        _poly(p, [(300, 480), (360, 450), (360, 510)], red)
+        _ellipse(p, 284, 464, 32, 32, red)
     elif s.accessory == "khan":
         scarf = QColor("#E84A5F")
         _style(p, scarf)
@@ -227,21 +401,28 @@ def _draw_accessory(p: QPainter, s: CharacterSpec):
         p.drawRoundedRect(QRectF(330, 470, 50, 120), 20, 20)
 
 
-def draw_body(s: CharacterSpec) -> QImage:
+def draw_body(s: CharacterSpec, mood: str | None = None) -> QImage:
+    """Thân + mặt (không có miệng). `mood`: biểu cảm trong lipsync.EMOTIONS, None = bình thường."""
     img, p = _canvas()
-    _draw_ears_back(p, s)
-    _draw_body(p, s)
+    if s.kind == "slime":
+        _draw_slime(p, s, mood)
+    else:
+        _draw_ears_back(p, s)
+        _draw_body(p, s, mood)
+    p.translate(0, face_offset(s))
     _draw_head(p, s)
-    _draw_eyes(p, s)
+    _draw_eyes(p, s, mood)
+    _draw_mood_marks(p, s, mood)
     _draw_accessory(p, s)
     p.end()
     return img
 
 
-def draw_blink(s: CharacterSpec) -> QImage:
+def draw_blink(s: CharacterSpec, mood: str | None = None) -> QImage:
     """Mắt nhắm: phủ màu mặt lên mắt rồi vẽ đường cong; vẽ lại kính nếu có."""
     img, p = _canvas()
-    rx, ry = _eye_box(s)
+    p.translate(0, face_offset(s))
+    rx, ry = _eye_box(s, mood)
     for cx in (EYE_L, EYE_R):
         _ellipse(p, cx - rx, EYE_Y - ry, rx * 2, ry * 2, _face_color(s), outline=None)
         _style(p, None, "#2B2B2B", 7)
@@ -252,13 +433,13 @@ def draw_blink(s: CharacterSpec) -> QImage:
     return img
 
 
-def draw_mouth(shape: str) -> QImage:
+def draw_mouth(shape: str, dy: float = 0) -> QImage:
     """Khẩu hình theo chuẩn Rhubarb: X nghỉ, A mím, B hé răng, C mở vừa, D mở to, E tròn,
     F chu môi, G răng chạm môi, H lưỡi."""
     if shape not in SHAPES:  # kiểm tra trước khi mở QPainter: QPainter bỏ dở sẽ làm sập Qt
         raise ValueError(f"Khẩu hình không hợp lệ: {shape}")
     img, p = _canvas()
-    x, y = MOUTH.x(), MOUTH.y()
+    x, y = MOUTH.x(), MOUTH.y() + dy
     teeth = QColor("#FFFFFF")
     if shape == "X":
         _style(p, None, LINE, 7)
@@ -295,27 +476,68 @@ def draw_mouth(shape: str) -> QImage:
     return img
 
 
-def layers(s: CharacterSpec) -> dict[str, QImage]:
-    """Đủ bộ lớp cho lipsync.Character: body, blink, mouth_X..H."""
-    if s.kind == HAND_DRAWN:
-        from . import notionists as nt
-        return nt.layers({**nt.default_parts(), **s.parts}, (s.color, s.hair, s.accent))
-    return {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m) for m in SHAPES}}
-
-
-def compose(layer_set: dict[str, QImage], mouth: str = "X", blink: bool = False) -> QImage:
-    img = layer_set["body"].copy()
-    p = QPainter(img)
-    p.drawImage(0, 0, layer_set[f"mouth_{mouth}"])
-    if blink:
-        p.drawImage(0, 0, layer_set["blink"])
+def draw_rest_mouth(mood: str, dy: float = 0) -> QImage:
+    """Miệng lúc không nói của từng biểu cảm (mouth_X_<bc>.png)."""
+    img, p = _canvas()
+    x, y = MOUTH.x(), MOUTH.y() + dy
+    if mood == "vui":  # cười tươi
+        _style(p, MOUTH_DARK, LINE, 5)
+        path = QPainterPath(QPointF(x - 50, y - 12))
+        path.quadTo(QPointF(x, y - 2), QPointF(x + 50, y - 12))
+        path.quadTo(QPointF(x, y + 75), QPointF(x - 50, y - 12))
+        p.drawPath(path)
+        _ellipse(p, x - 20, y + 18, 40, 20, TONGUE, outline=None)
+    elif mood == "buon":  # mếu
+        _style(p, None, LINE, 8)
+        path = QPainterPath(QPointF(x - 35, y + 15))
+        path.quadTo(QPointF(x, y - 15), QPointF(x + 35, y + 15))
+        p.drawPath(path)
+    elif mood == "gian":  # nghiến răng
+        _style(p, MOUTH_DARK, LINE, 5)
+        p.drawRoundedRect(QRectF(x - 38, y - 14, 76, 30), 10, 10)
+        _style(p, QColor("#FFFFFF"), outline=None)
+        p.drawRect(QRectF(x - 33, y - 10, 66, 10))
+        p.drawRect(QRectF(x - 33, y + 5, 66, 8))
+    elif mood == "ngac":  # há miệng chữ O
+        _ellipse(p, x - 26, y - 22, 52, 62, MOUTH_DARK, LINE, 5)
+    else:
+        p.end()
+        raise ValueError(f"Biểu cảm không hợp lệ: {mood}")
     p.end()
     return img
 
 
-def preview(s: CharacterSpec, mouth: str = "X", blink: bool = False) -> QImage:
+def layers(s: CharacterSpec) -> dict[str, QImage]:
+    """Đủ bộ lớp cho lipsync.Character: body, blink, mouth_X..H và lớp của từng biểu cảm."""
+    if s.kind == HAND_DRAWN:
+        from . import notionists as nt
+        return nt.layers({**nt.default_parts(), **s.parts}, (s.color, s.hair, s.accent))
+    dy = face_offset(s)
+    out = {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m, dy) for m in SHAPES}}
+    for mood in EMOTIONS:
+        out[f"body_{mood}"] = draw_body(s, mood)
+        if mood != "vui":  # mắt cười đã híp, không cần chớp
+            out[f"blink_{mood}"] = draw_blink(s, mood)
+        out[f"mouth_X_{mood}"] = draw_rest_mouth(mood, dy)
+    return out
+
+
+def compose(layer_set: dict[str, QImage], mouth: str = "X", blink: bool = False,
+            mood: str | None = None) -> QImage:
+    """Ghép lớp như lipsync khi dựng video: biểu cảm thiếu lớp nào thì dùng lớp thường."""
+    sfx = f"_{mood}" if mood and f"body_{mood}" in layer_set else ""
+    img = layer_set[f"body{sfx}"].copy()
+    p = QPainter(img)
+    p.drawImage(0, 0, layer_set.get(f"mouth_{mouth}{sfx}", layer_set[f"mouth_{mouth}"]))
+    if blink and (not sfx or f"blink{sfx}" in layer_set):
+        p.drawImage(0, 0, layer_set[f"blink{sfx}"])
+    p.end()
+    return img
+
+
+def preview(s: CharacterSpec, mouth: str = "X", blink: bool = False, mood: str | None = None) -> QImage:
     """Ảnh ghép body + miệng (+ mắt nhắm) để xem trước."""
-    return compose(layers(s), mouth, blink)
+    return compose(layers(s), mouth, blink, mood)
 
 
 # ---------- lưu ----------

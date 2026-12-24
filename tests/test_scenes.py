@@ -70,9 +70,9 @@ def test_render_scenes_with_tts_timing(image_dir, tmp_path, monkeypatch):
     seen = {}
     real_build = scenes.captions.build_ass
 
-    def spy(*args):
+    def spy(*args, **kw):
         seen["cues"] = args[-1]
-        return real_build(*args)
+        return real_build(*args, **kw)
 
     monkeypatch.setattr(voice, "synthesize", fake_tts)
     monkeypatch.setattr(scenes.captions, "build_ass", spy)
@@ -163,7 +163,7 @@ def test_chapter_timestamps_and_no_file_without_headings(image_dir, tmp_path):
 def test_edited_srt_replaces_generated_subtitles(image_dir, tmp_path, monkeypatch):
     seen = {}
     real_build = scenes.captions.build_ass
-    monkeypatch.setattr(scenes.captions, "build_ass", lambda *a: seen.setdefault("cues", a[-1]) and real_build(*a))
+    monkeypatch.setattr(scenes.captions, "build_ass", lambda *a, **k: seen.setdefault("cues", a[-1]) and real_build(*a, **k))
     srt = tmp_path / "đã sửa.srt"
     srt.write_text("1\n00:00:00,500 --> 00:00:01,200\nLời đã sửa\n", encoding="utf-8")
     s = _settings(image_dir, "Lời gốc sai chính tả.")
