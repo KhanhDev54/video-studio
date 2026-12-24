@@ -65,11 +65,18 @@ class MouthCue:
 # Đoán biểu cảm từ câu thoại khi kịch bản không ghi (bỏ dấu, viết thường). Chỉ dùng dấu hiệu rõ
 # ràng: thán từ, tiếng cười/khóc, dấu câu mạnh. Thứ tự kiểm tra: ngạc nhiên, giận, buồn, vui.
 _GUESS_WORDS = {
-    "ngac": ("troi oi", "troi dat oi", "wow", "that a", "that sao", "sao co the", "khong the nao"),
-    "gian": ("buc qua", "tuc qua", "buc minh", "tuc chet", "sao cau dam", "do xau"),
-    "buon": ("huhu", "hu hu", "oa oa", "xin loi", "buon qua", "tiec qua", "chan qua", "toi nghiep"),
+    "ngac": ("troi oi", "troi dat oi", "wow", "that a", "that sao", "sao co the", "khong the nao",
+             "khong tin noi", "bat ngo qua", "ghe vay", "kinh khung", "oi gioi oi",
+             "me oi", "chet roi", "thoi xong"),
+    "gian": ("buc qua", "tuc qua", "buc minh", "tuc chet", "sao cau dam", "do xau", "im di", "phien qua",
+             "dang ghet", "chiu het noi", "qua dang", "ghet the", "toi rat gian", "minh rat gian",
+             "to rat gian", "tuc dien"),
+    "buon": ("huhu", "hu hu", "oa oa", "xin loi", "buon qua", "tiec qua", "chan qua", "toi nghiep",
+             "that vong", "co don", "kho qua", "met qua", "that tiec", "buon that", "buon ghe",
+             "khoc mat"),
     "vui": ("haha", "ha ha", "hihi", "hi hi", "hehe", "he he", "yay", "yeah", "tuyet qua", "tuyet voi",
-            "vui qua", "hay qua", "chuc mung", "hoan ho"),
+            "vui qua", "hay qua", "chuc mung", "hoan ho", "thich qua", "dinh qua", "xin qua", "dep qua",
+            "ngon qua", "cam on", "gioi qua", "thanh cong roi", "lam duoc roi", "hanh phuc"),
 }
 # Thán từ ngắn: chỉ tính khi là chữ đầu câu và đúng dấu ("hả" khác "Hà Nội")
 _GUESS_FIRST = {"hả": "ngac", "ơ": "ngac", "ủa": "ngac", "ối": "ngac", "oa": "ngac", "á": "ngac",
@@ -119,12 +126,40 @@ class Mood:
 
 
 @dataclass(frozen=True)
+class Rig:
+    """Lớp tách rời của nhân vật tạo bằng app, để khung động xoay tay dần sang tư thế mới thay vì
+    đổi cả hình: rig_base.png (thân không tay), arm_l/arm_r.png (tay buông), rig_face[_<bc>].png
+    (đầu và mặt), cùng vai và góc tay theo biểu cảm trong nhanvat.json ("rig")."""
+    base: Path
+    arms: tuple[tuple[Path, tuple[float, float]], ...]
+    faces: dict  # biểu cảm (None = bình thường) -> Path
+    poses: dict  # biểu cảm -> (góc tay trái, góc tay phải)
+
+    @classmethod
+    def load(cls, folder: Path) -> "Rig | None":
+        try:
+            cfg = json.loads((folder / "nhanvat.json").read_text(encoding="utf-8-sig")).get("rig")
+            arms = [(float(x), float(y)) for x, y in cfg["arms"]][:2]
+            poses = {str(k): (float(v[0]), float(v[1])) for k, v in cfg.get("poses", {}).items()}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
+            return None
+        files = [folder / "rig_base.png", folder / "arm_l.png", folder / "arm_r.png", folder / "rig_face.png"]
+        if len(arms) != 2 or not all(f.is_file() for f in files):
+            return None
+        faces = {None: folder / "rig_face.png"}
+        faces.update({k: folder / f"rig_face_{k}.png" for k in EMOTIONS if (folder / f"rig_face_{k}.png").is_file()})
+        return cls(files[0], ((files[1], arms[0]), (files[2], arms[1])), faces,
+                   {k: v for k, v in poses.items() if k in EMOTIONS})
+
+
+@dataclass(frozen=True)
 class Character:
     body: Path
     mouths: dict[str, Path]
     blink: Path | None
     moods: dict[str, Mood] = field(default_factory=dict)
     looks: dict[str, Path] = field(default_factory=dict)  # "l"/"r" -> lớp mắt liếc
+    rig: Rig | None = None
 
     @classmethod
     def load(cls, folder: str | Path) -> "Character":
@@ -145,7 +180,7 @@ class Character:
                                   {sh: folder / f"mouth_{sh}_{key}.png" for sh in SHAPES
                                    if (folder / f"mouth_{sh}_{key}.png").is_file()})
         looks = {d: folder / f"look_{d}.png" for d in "lr" if (folder / f"look_{d}.png").is_file()}
-        return cls(body, mouths, blink if blink.is_file() else None, moods, looks)
+        return cls(body, mouths, blink if blink.is_file() else None, moods, looks, Rig.load(folder))
 
     def mouth_for(self, shape: str) -> str:
         for s in FALLBACK.get(shape, shape):
@@ -309,7 +344,6 @@ def mood_at(moods: list[tuple[float, str | None]], t: float) -> str | None:
 # thêm PAD_X bề ngang mỗi bên và PAD_TOP phía trên (tính theo kích thước hình gốc). Đáy giữ nguyên.
 PAD_X, PAD_TOP = 0.15, 0.15
 _OPEN = {"X": 0.0, "A": 0.0, "B": 0.3, "G": 0.3, "F": 0.3, "C": 0.6, "E": 0.6, "H": 0.6, "D": 1.0}
-CROSSFADE = 0.14  # giây hoà giữa hai biểu cảm/tư thế, tránh tay "nhảy" sang tư thế mới
 
 
 @dataclass(frozen=True)
@@ -321,6 +355,7 @@ class Motion:
     phase: float = 0.0
     moves: tuple[tuple[float, float, str], ...] = ()
     springy: float = 1.0
+    gestures: tuple[tuple[float, float, str], ...] = ()  # (từ, đến, loại) của acting.Gesture
 
 
 def springiness(folder: Path) -> float:
@@ -365,51 +400,180 @@ def motion_at(m: Motion, t: float, mouth_open: float, lean: float) -> tuple[floa
         elif mood == "buon":
             sy -= 0.045 * k * min(1, dt / 0.6)
             angle *= 0.4  # buồn: ít lắc lư
+    side = 1 if math.sin(m.phase * 2.3 + 0.5) >= 0 else -1  # mỗi nhân vật nghiêng về một phía quen
+    for a, b, kind in m.gestures:
+        if not a <= t < b + 0.3:
+            continue
+        dt, span = t - a, max(0.05, b - a)
+        env = _smooth(dt / 0.15) * _smooth((b + 0.3 - t) / 0.3)  # vào và ra êm
+        if kind == "nod" and dt < span:  # gật: hai nhịp cúi xuống
+            sy -= 0.045 * k * math.sin(math.pi * min(1, dt / span) * 2) ** 2
+        elif kind == "shake" and dt < span:  # lắc: qua lại ba lần, nhỏ dần
+            angle += 6 * (1 - dt / span) * math.sin(2 * math.pi * 3.2 * dt)
+        elif kind == "tilt":  # nghiêng đầu khi hỏi / nghe câu hỏi
+            angle += 6 * side * env
+            sy += 0.015 * k * env
+        elif kind == "beat" and dt < span:  # nhấn: nén rồi bật
+            sy += 0.05 * k * math.sin(math.pi * dt / span) - 0.03 * k * _gauss(dt, 0.04)
+        elif kind == "think":  # suy nghĩ: lắc lư chậm, hơi chùng
+            angle += 3.5 * env * math.sin(2 * math.pi * 0.45 * dt)
+            sy -= 0.015 * k * env
+        elif kind == "flinch" and dt < span:  # giật mình
+            sy += 0.07 * k * math.sin(math.pi * dt / span)
+            angle -= 2.5 * side * math.sin(math.pi * dt / span)
     sx += -(sy - 1) * 0.6  # giữ "thể tích": cao lên thì thon lại, bẹp xuống thì bè ra
     return sx, sy, angle
 
 
-def _render_motion_frames(char: Character, states: list[tuple], times: list[float], motion: Motion,
-                          gazes: list[tuple[float, str | None]], ffmpeg: str, workdir: Path,
-                          folder: Path, cues_open: list[float]) -> None:
-    """Vẽ từng khung bằng QPainter: hình ghép của trạng thái (miệng, mắt, biểu cảm) đặt trong khung
-    có lề, co giãn và nghiêng quanh giữa đáy; đổi biểu cảm thì hoà hai hình trong CROSSFADE giây."""
+def arm_gesture(m: Motion, t: float) -> tuple[float, float]:
+    """Góc tay thêm (trái, phải; dương = dang ra ngoài) theo cử chỉ: hỏi thì nhún vai dang tay,
+    nhấn thì vung tay, suy nghĩ thì đưa tay phải lên cằm, giật mình thì tay bật lên."""
+    left = right = 0.0
+    for a, b, kind in m.gestures:
+        if not a <= t < b + 0.3:
+            continue
+        dt, span = t - a, max(0.05, b - a)
+        env = _smooth(dt / 0.15) * _smooth((b + 0.3 - t) / 0.3)
+        if kind == "tilt":
+            left += 28 * env
+            right += 28 * env
+        elif kind == "beat" and dt < span:
+            bump = 18 * math.sin(math.pi * dt / span)
+            left += bump
+            right += bump
+        elif kind == "think":
+            right += 130 * env  # tay phải giơ lên gần mặt
+        elif kind == "flinch" and dt < span:
+            bump = 40 * math.sin(math.pi * dt / span)
+            left += bump
+            right += bump
+    return left, right
+
+
+def _smooth(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _blink_weight(blinks: list[tuple[float, float]], t: float) -> float:
+    """Độ nhắm mắt 0..1: khép trong 0.05 s, nhắm, mở ra trong 0.08 s (thay vì bật/tắt một khung)."""
+    w = 0.0
+    for a, b in blinks:
+        if a - 0.05 <= t < a:
+            w = max(w, (t - (a - 0.05)) / 0.05)
+        elif a <= t < b:
+            w = 1.0
+        elif b <= t < b + 0.08:
+            w = max(w, 1 - (t - b) / 0.08)
+    return _smooth(w)
+
+
+MOOD_SWAP = 0.07  # đổi biểu cảm: chớp mắt, đổi mặt lúc mắt nhắm hẳn (sau chừng ấy giây) rồi mở ra
+MOOD_FADE = 0.12  # nhân vật không có Rig (tay vẽ liền thân): hoà hình cũ sang mới trong chừng ấy giây
+
+
+def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, folder: Path) -> None:
+    """Vẽ từng khung bằng QPainter trong khung có lề, co giãn và nghiêng quanh giữa đáy.
+
+    Đổi biểu cảm kiểu hoạt hình: nhân vật chớp mắt, mặt đổi lúc mắt nhắm (không thấy hai mặt chồng
+    lên nhau), người nảy nhẹ. Nhân vật có Rig thì tay xoay theo lò xo (vượt nhẹ rồi về) sang góc của
+    biểu cảm mới; vui thì vẫy tay, đang nói thì tay đưa nhẹ theo lời. Không có Rig thì hình cũ hoà
+    sang hình mới trong MOOD_FADE. Mắt khép/mở và liếc đều chuyển dần qua vài khung."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QImage, QPainter
 
-    images: dict[tuple, QImage] = {}
+    cache: dict[Path, QImage] = {}
 
-    def image(st) -> QImage:
-        if st not in images:
-            images[st] = QImage(str(_compose(char, st[0], st[1], ffmpeg, workdir, st[2], st[3])))
-        return images[st]
+    def img(path: Path) -> QImage:
+        if path not in cache:
+            cache[path] = QImage(str(path))
+        return cache[path]
 
-    first = image(states[0])
+    rig = char.rig
+    first = img(char.body)
     w0, h0 = first.width(), first.height()
     W, H = int(w0 * (1 + 2 * PAD_X)) // 2 * 2, int(h0 * (1 + PAD_TOP)) // 2 * 2
     pivot = QPointF(W / 2, H)
-    # 1. Tính trước biến đổi của từng khung (tuần tự vì nghiêng, độ mở miệng được làm mượt dần).
-    lean, opened = 0.0, 0.0
-    prev, fade_from, fade_start = states[0], None, -1.0
-    fps_dt = times[1] - times[0] if len(times) > 1 else 0.04
-    plan = []
-    for n, (t, st) in enumerate(zip(times, states)):
-        if st[2] != prev[2]:  # đổi biểu cảm/tư thế (không tính miệng, chớp mắt): hoà từ hình cũ
-            fade_from, fade_start = prev, t
-        prev = st
-        target = {"l": -2.4, "r": 2.4}.get(mood_at(gazes, t), 0.0) * (1 if st[2] is None else 0.5)
-        lean += (target - lean) * min(1.0, fps_dt * 6)  # nghiêng dần về phía người đang nói
-        opened += (cues_open[n] - opened) * min(1.0, fps_dt * 18)
-        mix = (t - fade_start) / CROSSFADE if fade_from is not None else 1.0
-        plan.append((n, st, fade_from if mix < 1 else None, mix, motion_at(motion, t, opened, lean)))
-    for _n, st, old, _m, _t in plan:  # nạp ảnh trước khi vẽ song song
-        image(st)
-        if old is not None:
-            image(old)
 
-    # 2. Vẽ và ghi khung song song (QPainter trên ảnh riêng của mỗi luồng là an toàn).
-    def draw(item) -> None:
-        n, st, old, mix, (sx, sy, angle) = item
+    def body_of(mood):
+        if rig is not None:
+            return rig.faces.get(mood, rig.faces[None])
+        return char.moods[mood].body if mood in char.moods else char.body
+
+    def mouth_of(mood, shape):
+        m = char.moods.get(mood) if mood else None
+        return m.mouths.get(shape, char.mouths[shape]) if m else char.mouths[shape]
+
+    def blink_of(mood):
+        return char.moods[mood].blink if mood in char.moods else char.blink
+
+    # 1. Tính trước từng khung (tuần tự: các giá trị được làm mượt theo khung trước).
+    dt = frames[1]["t"] - frames[0]["t"] if len(frames) > 1 else 0.04
+    lean, opened = 0.0, 0.0
+    look_w = {"l": 0.0, "r": 0.0}
+    arm = [0.0, 0.0]
+    arm_v = [0.0, 0.0]
+    mood_prev, mood_from, mood_t = frames[0]["mood"], None, -10.0
+    plan = []
+    for n, f in enumerate(frames):
+        t, mood, shape = f["t"], f["mood"], f["shape"]
+        if mood != mood_prev:
+            mood_from, mood_t, mood_prev = mood_prev, t, mood
+        since = t - mood_t
+        # chớp mắt che lúc đổi mặt: khép trong MOOD_SWAP, mở trong 0.1 s
+        swap_blink = _smooth(since / MOOD_SWAP) if since < MOOD_SWAP else _smooth(1 - (since - MOOD_SWAP) / 0.1)
+        shown = mood_from if since < MOOD_SWAP else mood  # mặt cũ đến khi mắt nhắm hẳn
+        target = {"l": -2.4, "r": 2.4}.get(f["look"], 0.0) * (1 if mood is None else 0.5)
+        lean += (target - lean) * min(1.0, dt * 6)
+        opened += (f["open"] - opened) * min(1.0, dt * 18)
+        for d in "lr":
+            want = 1.0 if f["look"] == d and mood is None else 0.0
+            look_w[d] += (want - look_w[d]) * min(1.0, dt * 10)
+        angles = None
+        gesture_arms = arm_gesture(motion, t)
+        if rig is not None:
+            goal = list(rig.poses.get(mood, (0.0, 0.0))) if mood else [0.0, 0.0]
+            angles = []
+            for k in range(2):
+                # lò xo tắt dần vừa phải: tới góc mới trong ~0.3 s, vượt một chút rồi về
+                acc = 260 * (goal[k] - arm[k]) - 24 * arm_v[k]
+                arm_v[k] += acc * dt
+                arm[k] += arm_v[k] * dt
+                out = 1 if k == 0 else -1  # chiều xoay dang tay ra ngoài (tay trái +, tay phải -)
+                extra = out * gesture_arms[k]
+                if mood == "vui" and abs(goal[k]) > 90:  # tay đang giơ: vẫy
+                    extra += 16 * math.sin(2 * math.pi * 2.2 * t)
+                elif mood is None:  # đang nói: tay đưa nhẹ theo lời, lúc nghỉ đung đưa rất ít
+                    extra += out * (10 * opened + 2 * math.sin(2 * math.pi * t / 3.1 + motion.phase + k))
+                angles.append(arm[k] + extra)
+        if rig is None:  # tay vẽ liền thân: hoà hình
+            fade = _smooth(since / MOOD_FADE)
+            plan.append(dict(n=n, mood=mood, mood_from=mood_from if fade < 1 else None, fade=fade))
+        else:
+            plan.append(dict(n=n, mood=shown, mood_from=None, fade=1.0))
+        blink = max(f["blink"], swap_blink if 0 <= since < MOOD_SWAP + 0.1 else 0.0)
+        sx, sy, angle = motion_at(motion, t, opened, lean)
+        if 0 <= since < 0.3:  # nảy nhẹ khi đổi biểu cảm
+            sy -= 0.04 * motion.springy * math.sin(math.pi * since / 0.3)
+            sx += 0.025 * motion.springy * math.sin(math.pi * since / 0.3)
+        plan[-1].update(shape=shape, blink=blink, looks=dict(look_w), arms=angles, xf=(sx, sy, angle))
+    paths = set()
+    for pl in plan:  # nạp ảnh trước khi vẽ song song (QImage dùng chung chỉ để đọc)
+        for m in (pl["mood"], pl["mood_from"]):
+            paths |= {body_of(m), mouth_of(m, pl["shape"])}
+            if blink_of(m):
+                paths.add(blink_of(m))
+    paths |= set(char.looks.values())
+    if rig is not None:
+        paths |= {rig.base, *(a for a, _p in rig.arms)}
+    for path in paths:
+        img(path)
+
+    # 2. Vẽ và ghi khung song song (mỗi luồng vẽ lên ảnh riêng).
+    def draw(pl) -> None:
+        sx, sy, angle = pl["xf"]
         frame = QImage(W, H, QImage.Format.Format_ARGB32_Premultiplied)
         frame.fill(Qt.GlobalColor.transparent)
         p = QPainter(frame)
@@ -418,15 +582,36 @@ def _render_motion_frames(char: Character, states: list[tuple], times: list[floa
         p.rotate(angle)
         p.scale(sx, sy)
         p.translate(-w0 / 2, -h0)
-        if old is not None:
-            p.drawImage(0, 0, images[old])
-            p.setOpacity(mix)
-        p.drawImage(0, 0, images[st])
+
+        def layer(path, opacity=1.0):
+            if path is not None and opacity > 0.01:
+                p.setOpacity(min(1.0, opacity))
+                p.drawImage(0, 0, cache[path])
+
+        def eyes(path, weight):  # mí mắt, mắt liếc: bật hẳn hay tắt hẳn, tránh mắt mờ chồng hai lớp
+            layer(path if weight >= 0.5 else None)
+
+        mood, old, fade = pl["mood"], pl["mood_from"], pl["fade"]
+        if rig is not None:
+            layer(rig.base)
+            for (path, (ax, ay)), a in zip(rig.arms, pl["arms"]):
+                p.save()
+                p.translate(ax, ay)
+                p.rotate(a)
+                p.translate(-ax, -ay)
+                layer(path)
+                p.restore()
+        layer(body_of(old) if old is not None else None)  # mặt/hình cũ mờ dần dưới hình mới
+        layer(body_of(mood), fade if old is not None else 1.0)
+        layer(mouth_of(mood, pl["shape"]))  # khẩu hình đổi ngay như hoạt hình thường làm
+        if mood is None and pl["blink"] < 0.5:
+            d = max(pl["looks"], key=pl["looks"].get)
+            eyes(char.looks.get(d), pl["looks"][d])
+        eyes(blink_of(mood), pl["blink"])
         p.end()
-        if not frame.save(str(folder / f"f_{n:05d}.png"), "PNG", 70):  # nén vừa: nhanh và nhỏ (~0.1 MB)
+        if not frame.save(str(folder / f"f_{pl['n']:05d}.png"), "PNG", 70):  # nén vừa: nhanh, ~0.1 MB
             raise OSError(f"Không ghi được khung hình vào {folder}")
 
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         list(pool.map(draw, plan))
 
@@ -444,12 +629,13 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
     blinks = blink_times(duration, seed) if char.blink or any(m.blink for m in char.moods.values()) else []
     moods = sorted(moods, key=lambda m: m[0])
     gazes = sorted(gazes, key=lambda g: g[0])
+
+    def blink_ok(mood) -> bool:
+        return bool(char.moods[mood].blink if mood in char.moods else char.blink)
     workdir.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"char_{seed:03d}_", dir=workdir))  # không đè khung của lần gọi khác
     composed: dict[tuple[str, bool, str | None], Path] = {}
-    states: list[tuple] = []
-    times: list[float] = []
-    opens: list[float] = []
+    motion_frames: list[dict] = []
     i = 0
     for n in range(max(1, round(duration * fps))):
         t = (n + 0.5) / fps
@@ -464,9 +650,9 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
         look = mood_at(gazes, t) if mood is None and not closed else None  # mặt biểu cảm: không liếc
         st = (char.mouth_for(shape), closed, mood, look if look in char.looks else None)
         if motion is not None:
-            states.append(st)
-            times.append(t)
-            opens.append(_OPEN.get(shape, 0.3))
+            motion_frames.append(dict(t=t, shape=char.mouth_for(shape), mood=mood, open=_OPEN.get(shape, 0.3),
+                                      blink=_blink_weight(blinks, t) if blink_ok(mood) else 0.0,
+                                      look=mood_at(gazes, t) if mood is None else None))
             continue
         if st not in composed:
             composed[st] = _compose(char, st[0], st[1], ffmpeg, workdir, st[2], st[3])
@@ -476,7 +662,7 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
         except OSError:  # ổ đĩa không hỗ trợ hard link
             shutil.copyfile(composed[st], frame)
     if motion is not None:
-        _render_motion_frames(char, states, times, motion, gazes, ffmpeg, workdir, folder, opens)
+        _render_motion_frames(char, motion_frames, motion, folder)
     return folder / "f_%05d.png"
 
 

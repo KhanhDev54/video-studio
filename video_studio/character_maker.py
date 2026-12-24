@@ -164,7 +164,23 @@ def _arm(p: QPainter, pivot: tuple[float, float], angle: float, draw) -> None:
     p.restore()
 
 
-def _draw_body(p: QPainter, s: CharacterSpec, mood: str | None = None):
+def _arm_specs(s: CharacterSpec) -> list[tuple[tuple[float, float], object]]:
+    """[(vai, hàm vẽ tay ở góc 0)] cho tay trái, tay phải."""
+    c, a = QColor(s.color), QColor(s.accent)
+    if s.kind == "slime":
+        return [((x0 + 35, 650), lambda p, x0=x0: _ellipse(p, x0, 630, 70, 115, c, c.darker(150), 7))
+                for x0 in (55, 475)]
+    human = s.kind == "nguoi"
+    limb = a if human else c
+
+    def draw(p, x0):
+        _ellipse(p, x0, 480, 80, 230, limb)
+        if human:  # bàn tay
+            _ellipse(p, x0 + 8, 670, 64, 64, c)
+    return [((x0 + 40, 500), lambda p, x0=x0: draw(p, x0)) for x0 in (110, 410)]
+
+
+def _draw_body(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bool = True):
     c, a = QColor(s.color), QColor(s.accent)
     human = s.kind == "nguoi"
     limb = a if human else c
@@ -175,12 +191,9 @@ def _draw_body(p: QPainter, s: CharacterSpec, mood: str | None = None):
     p.drawRoundedRect(QRectF(165, 445, 270, 335), 110, 110)
     if not human:
         _ellipse(p, 220, 515, 160, 225, a, outline=None)
-    for x0, angle in zip((110, 410), POSES.get(mood, (0, 0))):
-        def draw(x0=x0):
-            _ellipse(p, x0, 480, 80, 230, limb)
-            if human:  # bàn tay
-                _ellipse(p, x0 + 8, 670, 64, 64, c)
-        _arm(p, (x0 + 40, 500), angle, draw)
+    if arms:
+        for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
+            _arm(p, pivot, angle, lambda draw=draw: draw(p))
 
 
 SLIME_DY = 185  # slime thấp và bè: mặt (mắt, miệng, phụ kiện) dời xuống so với các loài khác
@@ -207,7 +220,7 @@ def _slime_path() -> QPainterPath:
     return path
 
 
-def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None):
+def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bool = True):
     c = QColor(s.color)
     _ellipse(p, 15, 845, 570, 45, QColor(0, 0, 0, 40), outline=None)  # bóng đổ
     path = _slime_path()
@@ -227,9 +240,9 @@ def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None):
     _ellipse(p, 120, 640, 22, 60, QColor(255, 255, 255, 90), outline=None)
     for x0, y0, r in ((440, 700, 16), (200, 770, 13), (470, 770, 10)):  # bọt nhỏ
         _ellipse(p, x0, y0, r, r, QColor(255, 255, 255, 110), outline=None)
-    # tay thạch nhỏ hai bên (đổi tư thế theo biểu cảm)
-    for x0, angle in zip((55, 475), POSES.get(mood, (0, 0))):
-        _arm(p, (x0 + 35, 650), angle, lambda x0=x0: _ellipse(p, x0, 630, 70, 115, c, c.darker(150), 7))
+    if arms:  # tay thạch nhỏ hai bên (đổi tư thế theo biểu cảm)
+        for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
+            _arm(p, pivot, angle, lambda draw=draw: draw(p))
 
 
 def _draw_head(p: QPainter, s: CharacterSpec):
@@ -405,14 +418,20 @@ def _draw_accessory(p: QPainter, s: CharacterSpec):
         p.drawRoundedRect(QRectF(330, 470, 50, 120), 20, 20)
 
 
-def draw_body(s: CharacterSpec, mood: str | None = None) -> QImage:
-    """Thân + mặt (không có miệng). `mood`: biểu cảm trong lipsync.EMOTIONS, None = bình thường."""
+def draw_body(s: CharacterSpec, mood: str | None = None, part: str = "all") -> QImage:
+    """Thân + mặt (không có miệng). `mood`: biểu cảm trong lipsync.EMOTIONS, None = bình thường.
+    `part`: "all" cả hình; "base" thân không tay, không mặt; "face" đầu và mặt (để dựng khung động:
+    thân, rồi tay xoay theo góc, rồi mặt)."""
     img, p = _canvas()
-    if s.kind == "slime":
-        _draw_slime(p, s, mood)
-    else:
-        _draw_ears_back(p, s)
-        _draw_body(p, s, mood)
+    if part in ("all", "base"):
+        if s.kind == "slime":
+            _draw_slime(p, s, mood, arms=part == "all")
+        else:
+            _draw_ears_back(p, s)
+            _draw_body(p, s, mood, arms=part == "all")
+    if part == "base":
+        p.end()
+        return img
     p.translate(0, face_offset(s))
     _draw_head(p, s)
     _draw_eyes(p, s, mood)
@@ -534,12 +553,36 @@ def layers(s: CharacterSpec) -> dict[str, QImage]:
     dy = face_offset(s)
     out = {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m, dy) for m in SHAPES},
            "look_l": draw_look(s, -1), "look_r": draw_look(s, 1)}
+    out.update(rig_layers(s))
     for mood in EMOTIONS:
         out[f"body_{mood}"] = draw_body(s, mood)
         if mood != "vui":  # mắt cười đã híp, không cần chớp
             out[f"blink_{mood}"] = draw_blink(s, mood)
         out[f"mouth_X_{mood}"] = draw_rest_mouth(mood, dy)
     return out
+
+
+def draw_arm(s: CharacterSpec, side: int) -> QImage:
+    """Một tay (0 trái, 1 phải) ở tư thế buông, để khung động xoay quanh vai."""
+    img, p = _canvas()
+    _arm_specs(s)[side][1](p)
+    p.end()
+    return img
+
+
+def rig_layers(s: CharacterSpec) -> dict[str, QImage]:
+    """Lớp tách rời cho khung động (lipsync.Rig): thân không tay, hai tay, mặt từng biểu cảm."""
+    out = {"rig_base": draw_body(s, None, "base"), "rig_face": draw_body(s, None, "face"),
+           "arm_l": draw_arm(s, 0), "arm_r": draw_arm(s, 1)}
+    for mood in EMOTIONS:
+        out[f"rig_face_{mood}"] = draw_body(s, mood, "face")
+    return out
+
+
+def rig_config(s: CharacterSpec) -> dict:
+    """Vai của hai tay và góc tay theo biểu cảm, ghi vào nhanvat.json (khoá "rig")."""
+    return {"arms": [list(pivot) for pivot, _draw in _arm_specs(s)],
+            "poses": {k: list(v) for k, v in POSES.items() if k is not None}}
 
 
 def compose(layer_set: dict[str, QImage], mouth: str = "X", blink: bool = False,
@@ -584,6 +627,8 @@ def make_character(s: CharacterSpec, cast_dir: str | Path, overwrite: bool = Fal
         if not img.save(str(folder / f"{name}.png")):
             raise OSError(f"Không ghi được {folder / name}.png")
     cfg = {"voice": s.voice, "rate": s.rate, "pitch": s.pitch, "tao_boi_app": asdict(s)}
+    if s.kind != HAND_DRAWN:
+        cfg["rig"] = rig_config(s)
     if s.kind == HAND_DRAWN:
         cfg["faces"] = "right"  # bộ Notionists vẽ nghiêng sang phải; app tự lật để quay vào giữa
     (folder / "nhanvat.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")

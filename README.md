@@ -16,6 +16,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - Nhân vật chuyển động mềm như thạch (tắt được): phồng xẹp khi thở, vươn người theo lời nói, lắc lư nhẹ, nghiêng về phía người đang nói; nhảy thì bẹp khi chạm đất và vươn dài khi bay; đổi biểu cảm thì hoà dần thay vì đổi phắt. Slime dẻo hơn con vật; nhân vật nửa người co giãn rất ít.
 - **Biểu cảm và động tác**: ghi `Mèo (vui): lời` trong kịch bản để đổi mặt và tư thế tay (vui, buồn, giận, ngạc nhiên), kèm động tác: vui nhảy, ngạc nhiên giật nảy, giận rung người, buồn chùng xuống. Người đang nghe liếc mắt nhìn người đang nói.
 - **Tự đoán biểu cảm**: câu không ghi biểu cảm thì app đoán từ lời: "Hả?!", "Ơ...", "Trời ơi" → ngạc nhiên; "Hihi", "Tuyệt vời" → vui; "Huhu", "Xin lỗi" → buồn; "Hừ", "Bực quá", "!!!" → giận. Tắt được ở tab Hoạt hình.
+- **Tự diễn theo lời**: khi bật chuyển động nhân vật, người nói tự gật đầu khi đồng ý ("Ừ", "Vâng", "Đúng rồi"), lắc đầu khi phủ định ("Không", "Chẳng", "Đừng"), nghiêng đầu nhún vai khi hỏi, đưa tay lên cằm khi suy nghĩ ("Hmm", "...", "để xem"), nhấn một nhịp ở từ trước dấu `!` hoặc viết HOA. Người nghe gật nhẹ cuối câu kể, nghiêng đầu khi nghe hỏi, giật mình khi bị quát. Tay xoay dần sang tư thế mới và mặt đổi trong một cái chớp mắt nên không bị giật.
 - **Linh vật chào mở đầu và kết thúc**: điền câu chào (vd. "Chào các bạn, mình là Mầm đây!") và câu kết (vd. "Nhớ bấm đăng ký kênh nhé!"), app tự thêm cảnh linh vật vui vẻ vẫy tay nói câu đó ở đầu và cuối video.
 - **Máy quay cận người nói** (tab Hoạt hình → Máy quay): cảnh hội thoại cắt sang cận cảnh người đang nói, người nghe hiện trong ô nhỏ góc trên để thấy phản ứng; câu ngắn (tối đa 4 từ, vd. "Hả?!") hiện thành bong bóng lời thay cho phụ đề.
 - **Linh vật slime**: loài "Slime" và 6 mẫu linh vật dựng sẵn (Mầm, Bíp, Dâu, Vương, Cam, Ngọc) trong cửa sổ Tạo nhân vật, phối 8 món đồ: nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ.
@@ -151,6 +152,7 @@ GitHub Actions (`.github/workflows/tests.yml`) chạy toàn bộ test trên Wind
 | `video_studio/notionists.py` | Ráp nhân vật nét vẽ tay từ `assets/notionists.json` (CC0, xuất bằng `tools/export_notionists.mjs`) |
 | `video_studio/gui/character_dialog.py` | Cửa sổ "Tạo nhân vật" |
 | `video_studio/lipsync.py` | Nhân vật nói khớp miệng: khẩu hình từ Rhubarb hoặc độ to, chớp mắt |
+| `video_studio/acting.py` | Tự diễn theo lời thoại: gật, lắc, nghiêng đầu, suy nghĩ, nhấn nhá và phản ứng của người nghe |
 | `video_studio/gui/main_window.py` | Giao diện PySide6 |
 
 ## Lưu ý sử dụng

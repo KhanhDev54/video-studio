@@ -273,3 +273,60 @@ def test_motion_frames_are_padded_and_crossfade(cast_dir, tmp_path):
     assert sum(f.stat().st_size for f in frames) / 20 < 400_000  # PNG được nén, không làm đầy ổ đĩa
     assert lipsync.springiness(char.body.parent) == 1.6
     assert lipsync.springiness(lipsync.load_cast(cast_dir)["mèo"].character.body.parent) == 1.0
+
+
+def test_character_has_rig_with_arm_layers(cast_dir):
+    char = lipsync.load_cast(cast_dir)["mầm"].character
+    rig = char.rig
+    assert rig is not None and rig.base.exists() and len(rig.arms) == 2
+    assert all(path.exists() for path, _pivot in rig.arms)
+    assert None in rig.faces and "vui" in rig.faces
+    assert rig.poses["vui"][1] < -90  # vui: tay phải giơ cao để vẫy
+
+
+def test_speaker_gestures_follow_the_words():
+    from video_studio import acting
+
+    kinds = lambda text: [g.kind for g in acting.speaker_gestures(text, [], 2.0)]  # noqa: E731
+    assert kinds("Ừ, các bạn ấy đến xem tụi mình.") == ["nod"]
+    assert kinds("Đúng rồi, hay lắm.") == ["nod"]
+    assert "shake" in kinds("Không, tớ không ăn đâu.")
+    assert kinds("Cậu đi không?") == ["tilt"]  # "không" cuối câu hỏi không phải lắc đầu
+    assert kinds("Hmm... để xem nào.") == ["think"]
+    assert kinds("Tớ đã nói rồi mà") == []
+    assert kinds("Hôm nay TUYỆT LẮM!").count("beat") == 2
+    assert "nod" not in kinds("Đã xong chưa?")  # "đã" không nhầm với "dạ"
+    # Có mốc từng từ của giọng đọc thì cử chỉ rơi đúng vào từ đó
+    words = [Cue(0.0, 0.3, "Tớ"), Cue(0.3, 0.6, "nói"), Cue(1.2, 1.5, "không!")]
+    shake = [g for g in acting.speaker_gestures("Tớ nói không!", words, 1.6) if g.kind == "shake"][0]
+    assert shake.start == pytest.approx(1.2)
+
+
+def test_listener_reacts():
+    from video_studio import acting
+
+    assert [g.kind for g in acting.listener_gestures("Cậu lại quên rồi!!", [], 2.0, "gian", 0)] == ["flinch"]
+    assert [g.kind for g in acting.listener_gestures("Hôm nay trời đẹp quá các bạn ạ", [], 2.0, None, 0)] == ["nod"]
+    assert [g.kind for g in acting.listener_gestures("Cậu đi đâu?", [], 1.0, None, 1)] == ["tilt"]
+
+
+def test_gestures_move_body_and_arms():
+    still = lipsync.Motion(0.0, (), 1.0)
+    nod = lipsync.Motion(0.0, (), 1.0, ((1.0, 1.7, "nod"),))
+    assert lipsync.motion_at(nod, 1.17, 0, 0)[1] < lipsync.motion_at(still, 1.17, 0, 0)[1] - 0.03
+    shake = lipsync.Motion(0.0, (), 1.0, ((1.0, 1.65, "shake"),))
+    assert abs(lipsync.motion_at(shake, 1.08, 0, 0)[2] - lipsync.motion_at(still, 1.08, 0, 0)[2]) > 3
+    tilt = lipsync.Motion(0.0, (), 1.0, ((1.0, 3.0, "tilt"),))
+    assert abs(lipsync.motion_at(tilt, 2.0, 0, 0)[2] - lipsync.motion_at(still, 2.0, 0, 0)[2]) > 4
+    assert lipsync.arm_gesture(tilt, 2.0)[0] > 20  # nhún vai, dang tay
+    think = lipsync.Motion(0.0, (), 1.0, ((0.0, 3.0, "think"),))
+    assert lipsync.arm_gesture(think, 1.5)[1] > 100  # tay lên cằm
+    assert lipsync.arm_gesture(still, 1.5) == (0.0, 0.0)
+
+
+def test_guess_emotion_wider_vocabulary():
+    assert lipsync.guess_emotion("Ồ, đẹp quá!") == "vui"
+    assert lipsync.guess_emotion("Tớ mệt quá") == "buon"
+    assert lipsync.guess_emotion("Im đi!") == "gian"
+    assert lipsync.guess_emotion("Chết rồi, quên mất!") == "ngac"
+    assert lipsync.guess_emotion("Lá vàng rơi") is None

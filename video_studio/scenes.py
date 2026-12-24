@@ -27,7 +27,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import captions, lipsync, thumbnail, voice
+from . import acting, captions, lipsync, thumbnail, voice
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -695,13 +695,26 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             def moods(owner) -> list[tuple[float, str | None]]:
                 return [(sp.start, sp.line.mood) for sp in spoken if owner(sp.line)]
 
-            def actor_motion(shape: tuple[float, bool, float], mv: list, phase: float
+            def acts(owner, index: int) -> tuple[tuple[float, float, str], ...]:
+                """Cử chỉ tự diễn theo lời (acting.py): câu của mình thì gật, lắc, nghiêng, nhấn;
+                câu của người khác thì phản ứng như người đang nghe."""
+                out: list[tuple[float, float, str]] = []
+                for sp in spoken:
+                    if owner(sp.line):
+                        gs = acting.speaker_gestures(sp.line.text, sp.words, sp.duration, sp.line.mood)
+                    else:
+                        gs = acting.listener_gestures(sp.line.text, sp.words, sp.duration, sp.line.mood, index)
+                    out += [(sp.start + g.start, sp.start + g.end, g.kind) for g in gs]
+                return tuple(out)
+
+            def actor_motion(shape: tuple[float, bool, float], mv: list, phase: float,
+                             gestures: tuple[tuple[float, float, str], ...] = ()
                              ) -> tuple[float, bool, lipsync.Motion | None]:
                 """(content_top trong khung, cắt ở đáy, Motion) của một nhân vật trong cảnh này."""
                 top, cut, springy = shape
                 if not sc.character_motion:
                     return top, cut, None
-                motion = lipsync.Motion(phase, tuple(mv), 0.35 if cut else springy)
+                motion = lipsync.Motion(phase, tuple(mv), 0.35 if cut else springy, gestures)
                 return (lipsync.PAD_TOP + top) / (1 + lipsync.PAD_TOP), cut, motion
 
             def moves(owner) -> list[tuple[float, float, str]]:
@@ -736,7 +749,8 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             if narrator is not None:
                 if not shapes:
                     shapes[""] = _shape(narrator)
-                top, cut, motion = actor_motion(shapes[""], moves(lambda _l: True), 0.0)
+                top, cut, motion = actor_motion(shapes[""], moves(lambda _l: True), 0.0,
+                                                 acts(lambda _l: True, 0))
                 frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
                                               work, seed=n * 10, moods=moods(lambda _l: True), motion=motion)
                 actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
@@ -751,7 +765,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                     flip = _needs_flip(member.faces, i, len(names), sc.character_side)
                     if key not in shapes:
                         shapes[key] = _shape(member.character)
-                    top, cut, motion = actor_motion(shapes[key], moves(mine), 1.7 * i)
+                    top, cut, motion = actor_motion(shapes[key], moves(mine), 1.7 * i, acts(mine, i))
                     frames = lipsync.build_frames(member.character, mouths(mine), duration, fps, ffmpeg, work,
                                                   seed=n * 10 + i, moods=moods(mine), gazes=gazes(i, flip),
                                                   motion=motion)
