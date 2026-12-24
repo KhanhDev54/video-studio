@@ -24,10 +24,10 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import acting, backgrounds, captions, costume, lipsync, thumbnail, voice
+from . import acting, backgrounds, captions, costume, lipsync, scene_cache, thumbnail, voice
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -641,6 +641,35 @@ def _shape(char: lipsync.Character) -> tuple[float, bool, float]:
             lipsync.springiness(char.body.parent))
 
 
+# Cài đặt cảnh không ảnh hưởng tới hình và tiếng của từng cảnh (đã có trong khoá dưới dạng khác,
+# hoặc chỉ dùng ở bước ghép): bỏ khỏi khoá bộ đệm để đổi chúng không phải dựng lại.
+_UNCACHED_SCENE_FIELDS = {"script", "image_dir", "character_dir", "mascot", "intro", "outro",
+                          "thumbnail", "thumbnail_text", "also_shorts", "auto_mood"}
+
+
+def _scene_key(fp: scene_cache.Fingerprints, n: int, scene: Scene, motion: str, duration: float,
+               spoken: list["_SpokenLine"], volumes: list[float], characters: list[tuple[Path, str | None]],
+               shots: list[Shot], settings: RenderSettings, use_tts: bool, ffmpeg: str) -> str:
+    """Khoá bộ đệm của một cảnh (xem scene_cache): mọi thứ quyết định hình và tiếng của nó."""
+    o, sc = settings.output, settings.scene
+    sprites = backgrounds.ambient(scene.image) if sc.character_motion else []
+    return scene_cache.make_key({
+        "n": n,  # nhịp chớp mắt và hạt trên nền theo vị trí cảnh
+        "motion": motion, "duration": round(duration, 6), "greeting": scene.greeting, "tts": use_tts,
+        "image": [scene.image.name, fp.file(scene.image)],
+        "sprites": [fp.file(sp["path"]) for sp in sprites],
+        "lines": [[sp.line.speaker, sp.line.text, sp.line.mood, round(sp.start, 6), round(sp.duration, 6),
+                   fp.file(sp.path), [[w.start, w.end, w.text] for w in sp.words], vol]
+                  for sp, vol in zip(spoken, volumes)],
+        "characters": [[fp.folder(folder), faces] for folder, faces in characters],
+        "shots": [[s.start, s.end, s.focus, s.inset] for s in shots],
+        "output": [o.width, o.height, o.fps, o.crf, o.preset],
+        "scene": {k: v for k, v in asdict(sc).items() if k not in _UNCACHED_SCENE_FIELDS},
+        "rhubarb": lipsync.find_rhubarb() if sc.lipsync != "loudness" else None,
+        "ffmpeg": ffmpeg,
+    })
+
+
 def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: Progress = _noop,
                   cancel: threading.Event | None = None) -> Path:
     """Dựng video hoạt hình từ settings.scene. Voice (nếu bật) đọc riêng từng câu với giọng của
@@ -685,6 +714,8 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         bubbles: list[captions.Bubble] = []
         bubbled: set[int] = set()  # phụ đề của các câu đã hiện thành bong bóng
         shapes: dict[str, tuple[float, bool, float]] = {}  # nhân vật -> (top, cắt đáy, độ dẻo), đo một lần
+        fingerprints = scene_cache.Fingerprints()  # băm file ảnh, giọng, nhân vật một lần mỗi lượt
+        reused = 0  # số cảnh dùng lại từ bộ đệm
         voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
         for n, scene in enumerate(scenes):
             _check(cancel)
@@ -709,11 +740,6 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             duration = max(0.5, (pos - (LINE_GAP if use_tts and spoken else 0)) + (sc.pause if use_tts else 0))
             if not scene.lines:
                 duration = max(0.5, sc.seconds_per_scene)
-
-            voice_path: Path | None = None
-            if use_tts and spoken:
-                voice_path = work / f"voice_{n:03d}.wav"
-                _mix_lines(ffmpeg, spoken, [_voice_for(sp.line, cast, settings)[3] for sp in spoken], voice_path)
 
             # 2. Nhân vật: ai nói thì miệng cử động trong câu của mình, còn lại đứng nghỉ.
             def mouths(owner) -> list[lipsync.MouthCue]:
@@ -781,48 +807,64 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                         last = who
                 return out
 
-            actors: list[Actor] = []
-            names: list[str] = []
-            if narrator is not None:
-                if not shapes:
-                    shapes[""] = _shape(narrator)
-                top, cut, motion = actor_motion(shapes[""], moves(lambda _l: True), 0.0,
-                                                 acts(lambda _l: True, 0))
-                frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
-                                              work, seed=n * 10, moods=moods(lambda _l: True), motion=motion)
-                actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
-                                    talk=talks(lambda _l: True), moves=moves(lambda _l: True), top=top,
-                                    cut=cut, padded=motion is not None))
-            elif cast:
-                names = scene.speakers
-                xs = _positions(len(names), sc.character_side, settings.output.width)
-                for i, key in enumerate(names):
-                    member = cast[key]
-                    mine = (lambda l, k=key: l.speaker == k)
-                    flip = _needs_flip(member.faces, i, len(names), sc.character_side)
-                    if key not in shapes:
-                        shapes[key] = _shape(member.character)
-                    top, cut, motion = actor_motion(shapes[key], moves(mine), 1.7 * i, acts(mine, i))
-                    frames = lipsync.build_frames(member.character, mouths(mine), duration, fps, ffmpeg, work,
-                                                  seed=n * 10 + i, moods=moods(mine), gazes=gazes(i, flip),
-                                                  motion=motion)
-                    actors.append(Actor(frames, xs[i], flip, talk=talks(mine), phase=1.7 * i, faces=member.faces,
-                                        top=top, moves=moves(mine), cut=cut, padded=motion is not None))
-
+            names: list[str] = scene.speakers if narrator is None and cast else []
             starts.append(t)
-            motion = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"
-            if scene.greeting and actors:
+            pan = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"  # zoom/lia ảnh nền
+            if scene.greeting and (narrator is not None or names):
                 shots = [Shot(0.0, duration, focus=0)]
             elif sc.camera == "closeup":
                 shots = plan_shots(spoken, names, duration)
             else:
                 shots = [Shot(0.0, duration)]
-            for k, shot in enumerate(shots):
-                part = work / f"scene_{n:03d}_{k:02d}.mp4"
-                _render_scene(ffmpeg, scene, motion, shot.end - shot.start, voice_path, settings, part, cancel,
-                              actors, offset=shot.start, fade_in=k == 0, fade_out=k == len(shots) - 1,
-                              focus=shot.focus, inset=shot.inset)
-                parts.append(part)
+            volumes = [_voice_for(sp.line, cast, settings)[3] for sp in spoken]
+            characters = ([(narrator.body.parent, None)] if narrator is not None else
+                          [(cast[k].character.body.parent, cast[k].faces) for k in names])
+            cache_key = _scene_key(fingerprints, n, scene, pan, duration, spoken, volumes, characters, shots,
+                             settings, use_tts, ffmpeg)
+            cached = scene_cache.get(cache_key, len(shots), work, f"scene_{n:03d}")
+            if cached is not None:
+                progress((0.25 if use_tts else 0) + (0.6 if use_tts else 0.85) * n / len(scenes),
+                         f"Cảnh {n + 1}/{len(scenes)}: không đổi, dùng lại bản đã dựng")
+                parts += cached
+                reused += 1
+            else:
+                voice_path: Path | None = None
+                if use_tts and spoken:
+                    voice_path = work / f"voice_{n:03d}.wav"
+                    _mix_lines(ffmpeg, spoken, volumes, voice_path)
+                actors: list[Actor] = []
+                if narrator is not None:
+                    if not shapes:
+                        shapes[""] = _shape(narrator)
+                    top, cut, motion = actor_motion(shapes[""], moves(lambda _l: True), 0.0,
+                                                     acts(lambda _l: True, 0))
+                    frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
+                                                  work, seed=n * 10, moods=moods(lambda _l: True), motion=motion)
+                    actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
+                                        talk=talks(lambda _l: True), moves=moves(lambda _l: True), top=top,
+                                        cut=cut, padded=motion is not None))
+                elif cast:
+                    xs = _positions(len(names), sc.character_side, settings.output.width)
+                    for i, key in enumerate(names):
+                        member = cast[key]
+                        mine = (lambda l, k=key: l.speaker == k)
+                        flip = _needs_flip(member.faces, i, len(names), sc.character_side)
+                        if key not in shapes:
+                            shapes[key] = _shape(member.character)
+                        top, cut, motion = actor_motion(shapes[key], moves(mine), 1.7 * i, acts(mine, i))
+                        frames = lipsync.build_frames(member.character, mouths(mine), duration, fps, ffmpeg, work,
+                                                      seed=n * 10 + i, moods=moods(mine), gazes=gazes(i, flip),
+                                                      motion=motion)
+                        actors.append(Actor(frames, xs[i], flip, talk=talks(mine), phase=1.7 * i, faces=member.faces,
+                                            top=top, moves=moves(mine), cut=cut, padded=motion is not None))
+                for k, shot in enumerate(shots):
+                    part = work / f"scene_{n:03d}_{k:02d}.mp4"
+                    _render_scene(ffmpeg, scene, pan, shot.end - shot.start, voice_path, settings, part,
+                                  cancel, actors, offset=shot.start, fade_in=k == 0,
+                                  fade_out=k == len(shots) - 1, focus=shot.focus, inset=shot.inset)
+                    parts.append(part)
+                scene_cache.put(cache_key, parts[-len(shots):])
+            for shot in shots:
                 if shot.focus is None or scene.greeting or not names:
                     continue
                 # Câu ngắn của người được quay cận: hiện bong bóng lời thay cho phụ đề
@@ -838,7 +880,8 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         if fixed_cues is not None:
             cues = burned = fixed_cues
             bubbles = []  # phụ đề sửa tay: giữ nguyên chữ người dùng đã sửa
-        progress(0.9, "Ghép cảnh, chèn chữ và nhạc nền")
+        note = f" ({reused}/{len(scenes)} cảnh không đổi, dùng lại bản đã dựng)" if reused else ""
+        progress(0.9, "Ghép cảnh, chèn chữ và nhạc nền" + note)
         tmp_out = finish_video(ffmpeg, work, parts, t, burned, settings, 1.0 if use_tts else 0, [], cancel,
                                voice_index=0 if use_tts else None, bubbles=bubbles)
         shutil.move(str(tmp_out), out_path)
