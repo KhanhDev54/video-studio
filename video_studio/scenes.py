@@ -27,7 +27,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import acting, captions, costume, lipsync, thumbnail, voice
+from . import acting, backgrounds, captions, costume, lipsync, thumbnail, voice
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -257,6 +257,7 @@ def check_script(settings: RenderSettings) -> list[str]:
     """Cảnh báo về kịch bản trước khi dựng (xem script_warnings). Lỗi thật để render_scenes báo."""
     costumes, script = costume.split_script(settings.scene.script)
     out = costume.warnings(costumes) if costumes else []
+    out += [f"Không có nền “{n}”. Các nền có sẵn: {backgrounds.names()}." for n in backgrounds.unknown_names(script)]
     dressed = [c.name for c in costumes]
     folder = Path(settings.scene.character_dir) if settings.scene.character_dir.strip() else None
     if not dressed and (folder is None or not folder.is_dir()):
@@ -626,6 +627,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
     narrator: lipsync.Character | None = None
     cast: dict[str, lipsync.CastMember] = {}
     costumes, script = costume.split_script(sc.script)
+    script = backgrounds.expand_script(script, settings.output.width, settings.output.height)
     if sc.character_dir.strip():
         folder = Path(sc.character_dir)
         if (folder / "body.png").is_file():
