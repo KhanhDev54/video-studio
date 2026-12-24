@@ -18,6 +18,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Tự đoán biểu cảm**: câu không ghi biểu cảm thì app đoán từ lời: "Hả?!", "Ơ...", "Trời ơi" → ngạc nhiên; "Hihi", "Tuyệt vời" → vui; "Huhu", "Xin lỗi" → buồn; "Hừ", "Bực quá", "!!!" → giận. Tắt được ở tab Hoạt hình.
 - **Tự diễn theo lời**: khi bật chuyển động nhân vật, người nói tự gật đầu khi đồng ý ("Ừ", "Vâng", "Đúng rồi"), lắc đầu khi phủ định ("Không", "Chẳng", "Đừng"), nghiêng đầu nhún vai khi hỏi, đưa tay lên cằm khi suy nghĩ ("Hmm", "...", "để xem"), nhấn một nhịp ở từ trước dấu `!` hoặc viết HOA. Người nghe gật nhẹ cuối câu kể, nghiêng đầu khi nghe hỏi, giật mình khi bị quát. Tay xoay dần sang tư thế mới và mặt đổi trong một cái chớp mắt nên không bị giật.
 - **Hoá trang theo kịch bản**: dòng `Ếch = slime xanh lá, mắt ếch, vương miện` tự tạo nhân vật đúng mô tả (màu, trang phục, mắt, giọng), hợp cho truyện cổ tích như Hoàng tử ếch.
+- **Bộ nền truyện cổ tích**: ghi `[nền: lâu đài]` ở đầu cảnh thay cho tên ảnh. Có 7 nền vẽ sẵn: lâu đài, khu rừng, bên ao (có giếng), làng quê, trong cung điện, bờ biển, đêm trăng; vẽ đúng khung dọc hay ngang của video.
 - **Nét vẽ mềm mịn**: nhân vật app tự vẽ được tô khối (sáng ở trên, tối dần ra mép), viền mảnh cùng tông màu, slime có bóng thạch và bóng đổ mờ, mắt có chiều sâu, vương miện bo tròn có đá quý. Nhân vật đã lưu trước đây giữ nguyên hình; mở lại trong cửa sổ Tạo nhân vật rồi lưu là có nét mới. Muốn nét cũ thì sửa `"style"` trong mục `tao_boi_app` của `nhanvat.json` thành `"classic"` (hoặc `"sticker"` cho kiểu hình dán) rồi mở lại và lưu nhân vật.
 - **Linh vật chào mở đầu và kết thúc**: điền câu chào (vd. "Chào các bạn, mình là Mầm đây!") và câu kết (vd. "Nhớ bấm đăng ký kênh nhé!"), app tự thêm cảnh linh vật vui vẻ vẫy tay nói câu đó ở đầu và cuối video.
 - **Máy quay cận người nói** (tab Hoạt hình → Máy quay): cảnh hội thoại cắt sang cận cảnh người đang nói, người nghe hiện trong ô nhỏ góc trên để thấy phản ứng; câu ngắn (tối đa 4 từ, vd. "Hả?!") hiện thành bong bóng lời thay cho phụ đề.
@@ -99,6 +100,8 @@ Dòng không có tên nối tiếp lời của dòng trước; `Kể:` là lời
 
 **Máy quay** "Cận người nói + ô người nghe": trong cảnh có từ hai nhân vật, mỗi lượt lời là một cú máy cận người đang nói (to, giữa khung), người vừa nói trước đó (hoặc sắp nói) hiện trong ô nhỏ góc trên phải. Lời người dẫn chuyện quay toàn cảnh. Câu ngắn của người được quay cận hiện thành bong bóng lời phía trên đầu và không lặp lại ở phụ đề (file `.srt` vẫn đủ mọi câu).
 
+**Nền vẽ sẵn**: thay dòng `[tên_ảnh]` ở đầu cảnh bằng `[nền: <tên nền>]`, với tên nền là một trong: lâu đài, khu rừng, bên ao (hoặc bên giếng), làng quê, trong cung điện, bờ biển, đêm trăng. Gõ không dấu cũng được (`[nen: lau dai]`). Nền được vẽ đúng kích thước video và để trống phần dưới cho nhân vật đứng.
+
 **Hoá trang theo kịch bản**: thêm dòng `Tên = mô tả` (thường ở đầu kịch bản) để app tự tạo nhân vật, không cần mở cửa sổ Tạo nhân vật:
 
 ```
@@ -164,6 +167,7 @@ GitHub Actions (`.github/workflows/tests.yml`) chạy toàn bộ test trên Wind
 | `video_studio/notionists.py` | Ráp nhân vật nét vẽ tay từ `assets/notionists.json` (CC0, xuất bằng `tools/export_notionists.mjs`) |
 | `video_studio/gui/character_dialog.py` | Cửa sổ "Tạo nhân vật" |
 | `video_studio/lipsync.py` | Nhân vật nói khớp miệng: khẩu hình từ Rhubarb hoặc độ to, chớp mắt |
+| `video_studio/backgrounds.py` | Bộ nền truyện cổ tích vẽ sẵn cho `[nền: ...]` |
 | `video_studio/costume.py` | Hoá trang theo kịch bản: dòng `Tên = mô tả` tự tạo nhân vật |
 | `video_studio/acting.py` | Tự diễn theo lời thoại: gật, lắc, nghiêng đầu, suy nghĩ, nhấn nhá và phản ứng của người nghe |
 | `video_studio/gui/main_window.py` | Giao diện PySide6 |
