@@ -14,7 +14,7 @@ from video_studio.settings import RenderSettings  # noqa: E402
 
 SCRIPT = """Ếch = slime xanh lá, mắt ếch, vương miện, giọng nam
 Công chúa = slime hồng, tóc vàng, vương miện công chúa, mắt to
-Phù thuỷ = mũ phù thuỷ, giọng bà già, váy lấp lánh
+Phù thuỷ = mũ phù thuỷ, giọng bà già, đũa thần lấp lánh
 
 [nen.png]
 Ếch: Chào công chúa!
@@ -36,7 +36,7 @@ def test_description_to_spec():
     assert princess.hair == costume.COLORS["vàng"] and princess.eyes == "long_lanh"
     assert cm.accessory_items(princess) == ["toc_dai", "vuong_mien_nho"]
     assert witch.accessory == "mu_phu_thuy" and witch.pitch == "-10Hz"
-    assert found[2].unknown == ["váy lấp lánh"]
+    assert found[2].unknown == ["đũa thần lấp lánh"]
     hat = costume.to_spec(costume.Costume("Bé", "mèo cam, mũ đỏ"))
     assert hat.kind == "meo" and hat.color == costume.COLORS["cam"]  # "đỏ" là màu mũ, không đổi màu mèo
     assert costume.to_spec(costume.Costume("Lá", "slime xanh lá")).accessory == "none"
@@ -46,7 +46,7 @@ def test_costume_warnings_and_check_script():
     s = RenderSettings()
     s.scene.script = SCRIPT
     warns = scenes.check_script(s)
-    assert any("Phù thuỷ" in w and "váy lấp lánh" in w for w in warns)
+    assert any("Phù thuỷ" in w and "đũa thần lấp lánh" in w for w in warns)
     assert not any("không khớp nhân vật" in w for w in warns)
 
 
@@ -71,3 +71,25 @@ def test_render_with_costumes(tmp_path):
     s.scene.seconds_per_scene, s.scene.thumbnail = 1.5, False
     out = scenes.render_scenes(s, tmp_path / "ech.mp4")
     assert out.is_file() and out.stat().st_size > 1000
+
+
+def test_princess_outfit_words():
+    c = costume.Costume("Công chúa", "slime hồng, tóc vàng gợn sóng, váy tím, vương miện, mi cong")
+    spec = costume.to_spec(c)
+    assert cm.accessory_items(spec) == ["toc_xoan", "vay", "vuong_mien", "mi_cong"]
+    assert spec.hair == costume.COLORS["vàng"] and spec.accent == costume.COLORS["tím"]
+    assert spec.color == costume.COLORS["hồng"] and not c.unknown
+    buns = costume.to_spec(costume.Costume("Bé", "slime hồng, tóc nâu búi"))
+    assert cm.accessory_items(buns) == ["toc_bui"]  # kiểu tóc riêng thay cho tóc dài mặc định
+
+
+def test_new_princess_items_change_the_picture():
+    base = cm.CharacterSpec("C", "slime", "#FFB3CF", hair="#FFCA28", eyes="long_lanh")
+    plain = cm.draw_body(base)
+    for item in ("toc_xoan", "toc_bui", "vay", "mi_cong"):
+        dressed = cm.CharacterSpec("C", "slime", "#FFB3CF", hair="#FFCA28", eyes="long_lanh", accessory=item)
+        assert cm.draw_body(dressed) != plain, item
+    # váy nằm ở lớp thân (dưới tay) để tay không bị váy che khi khung động xoay tay
+    with_dress = cm.CharacterSpec("C", "slime", "#FFB3CF", hair="#FFCA28", eyes="long_lanh", accessory="vay")
+    assert cm.draw_body(with_dress, part="base") != cm.draw_body(base, part="base")
+    assert cm.draw_body(with_dress, part="face") == cm.draw_body(base, part="face")

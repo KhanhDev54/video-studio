@@ -103,11 +103,11 @@ Dòng không có tên nối tiếp lời của dòng trước; `Kể:` là lời
 
 ```
 Ếch = slime xanh lá, mắt ếch, vương miện, giọng nam
-Công chúa = slime hồng, tóc vàng, vương miện công chúa, mắt to
+Công chúa = slime hồng, tóc vàng gợn sóng, váy tím, vương miện, mi cong, mắt to
 Phù thuỷ = mũ phù thuỷ, giọng bà già
 ```
 
-Mô tả là các cụm cách nhau bởi dấu phẩy. App hiểu: loài (slime, mèo, chó, thỏ, gấu, người, quái vật; không ghi là slime), màu (xanh lá, xanh dương, xanh ngọc, hồng, đỏ, cam, vàng, tím, trắng, xám, nâu, đen, be), `tóc <màu>` (slime sẽ có tóc dài), trang phục (mắt ếch, vương miện, vương miện công chúa, mũ phù thuỷ, áo choàng, râu, tóc dài, nơ, nơ cổ, kính, mũ, khăn, tai nghe, mầm lá), mắt (mắt to, mắt nhỏ, mắt tròn) và giọng (giọng nam, giọng nữ, giọng trầm, giọng cao, giọng trẻ con, giọng ông già, giọng bà già). Màu đi chung cụm với món đồ (`mũ đỏ`) là màu món đồ, không đổi màu nhân vật. Cụm không hiểu được (ví dụ `váy lấp lánh`) được báo trước khi dựng và bỏ qua. Nhân vật hoá trang trùng tên với nhân vật trong thư mục dàn nhân vật sẽ thay cho nhân vật đó.
+Mô tả là các cụm cách nhau bởi dấu phẩy. App hiểu: loài (slime, mèo, chó, thỏ, gấu, người, quái vật; không ghi là slime), màu (xanh lá, xanh dương, xanh ngọc, hồng, đỏ, cam, vàng, tím, trắng, xám, nâu, đen, be), `tóc <màu>` (slime sẽ có tóc dài), trang phục (mắt ếch, vương miện, vương miện công chúa, mũ phù thuỷ, áo choàng, râu, tóc dài, tóc gợn sóng, tóc búi, váy xoè, mi cong, nơ, nơ cổ, kính, mũ, khăn, tai nghe, mầm lá), mắt (mắt to, mắt nhỏ, mắt tròn) và giọng (giọng nam, giọng nữ, giọng trầm, giọng cao, giọng trẻ con, giọng ông già, giọng bà già). Màu đi chung cụm với món đồ (`mũ đỏ`) là màu món đồ, không đổi màu nhân vật; `váy tím` đổi màu váy. Cụm không hiểu được (ví dụ `đũa thần lấp lánh`) được báo trước khi dựng và bỏ qua. Nhân vật hoá trang trùng tên với nhân vật trong thư mục dàn nhân vật sẽ thay cho nhân vật đó.
 
 Khi bật giọng AI, mỗi cảnh dài bằng lời đọc cộng thời gian nghỉ; khi tắt voice, mỗi cảnh dài theo "Giây/cảnh". Dùng 16:9 cho video YouTube thường, 9:16 cho Shorts.
 
@@ -116,7 +116,7 @@ Khi bật giọng AI, mỗi cảnh dài bằng lời đọc cộng thời gian n
 Tab Hoạt hình → "Tạo nhân vật…": chọn tên (tên này dùng trong kịch bản, ví dụ `Lan: Chào bạn!`), loài, màu da/lông, màu áo/bụng, màu tóc, giọng và cao độ.
 
 - **Người (nét vẽ tay)**: nửa người, phong cách minh hoạ, ráp từ bộ [Notionists](https://heyzoish.gumroad.com/l/notionists) của Zoish (giấy phép CC0, dùng thương mại không cần ghi nguồn; lấy qua [DiceBear](https://www.dicebear.com)). Chọn kiểu tóc, áo, tay (cầm điện thoại, chỉ tay...), mắt, lông mày, mũi, kính, râu. Nhân vật nhìn nghiêng nên app tự lật để hai người quay vào nhau.
-- **Slime, mèo, chó, thỏ, gấu, người hoạt hình, quái vật**: app tự vẽ, toàn thân, chọn kiểu mắt và tối đa ba phụ kiện cùng lúc (nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ, và đồ hoá trang: mắt ếch, vương miện công chúa, tóc dài, mũ phù thuỷ, áo choàng, râu). Ô "Mẫu linh vật" có 6 slime dựng sẵn; chọn một mẫu rồi đổi tên, màu, đồ tuỳ ý. Ô "Xem biểu cảm" cạnh khung xem trước cho xem từng biểu cảm. Khung bên phải xem trước nhân vật đang nói và chớp mắt; nút "Ngẫu nhiên" để thử nhanh.
+- **Slime, mèo, chó, thỏ, gấu, người hoạt hình, quái vật**: app tự vẽ, toàn thân, chọn kiểu mắt và tối đa ba phụ kiện cùng lúc (nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ, và đồ hoá trang: mắt ếch, vương miện công chúa, tóc dài, tóc gợn sóng, tóc búi hai bên, váy xoè, mi cong, mũ phù thuỷ, áo choàng, râu). Ô "Mẫu linh vật" có 6 slime dựng sẵn; chọn một mẫu rồi đổi tên, màu, đồ tuỳ ý. Ô "Xem biểu cảm" cạnh khung xem trước cho xem từng biểu cảm. Khung bên phải xem trước nhân vật đang nói và chớp mắt; nút "Ngẫu nhiên" để thử nhanh.
 
 "Lưu nhân vật" ghi vào `<thư mục dàn nhân vật>/<tên>/` đủ `body.png`, `mouth_X..H.png`, `blink.png`, mắt liếc `look_l.png`/`look_r.png`, lớp biểu cảm (`body_vui.png`, `blink_gian.png`, `mouth_X_buon.png`...) và `nhanvat.json`, rồi tự chọn thư mục đó làm "Nhân vật nói". Tạo vài nhân vật vào cùng một thư mục là có ngay dàn nhân vật cho hội thoại. Các file là PNG thường nên bạn có thể mở bằng phần mềm vẽ để chỉnh thêm.
 

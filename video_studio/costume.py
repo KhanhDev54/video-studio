@@ -31,7 +31,9 @@ ITEMS = {"mắt ếch": "mat_ech", "ếch": "mat_ech", "vương miện công ch�
          "mũ phù thủy": "mu_phu_thuy", "phù thuỷ": "mu_phu_thuy", "phù thủy": "mu_phu_thuy",
          "áo choàng": "ao_choang", "râu": "rau", "tóc dài": "toc_dai", "nơ cổ": "no_co", "nơ": "no",
          "kính": "kinh", "mũ": "mu", "khăn quàng": "khan", "khăn": "khan", "tai nghe": "tai_nghe",
-         "mầm lá": "mam_la"}
+         "mầm lá": "mam_la", "tóc gợn sóng": "toc_xoan", "tóc xoăn": "toc_xoan", "gợn sóng": "toc_xoan",
+         "xoăn": "toc_xoan", "tóc búi": "toc_bui", "búi tóc": "toc_bui", "búi": "toc_bui", "váy xoè": "vay",
+         "váy xòe": "vay", "váy": "vay", "đầm": "vay", "mi cong": "mi_cong", "lông mi": "mi_cong"}
 EYE_WORDS = {"mắt to": "long_lanh", "mắt long lanh": "long_lanh", "long lanh": "long_lanh",
              "mắt nhỏ": "cham", "mắt chấm": "cham", "mắt tròn": "tron"}
 VOICES = {"giọng nam": ("vi-VN-NamMinhNeural", None), "giọng nữ": ("vi-VN-HoaiMyNeural", None),
@@ -108,11 +110,13 @@ def to_spec(costume: Costume):
                 spec.pitch = voice[1] or spec.pitch
             item, rest = _take(rest, ITEMS)
             if item:
-                has_item = True
+                has_item = item
                 if item not in items:
                     items.append(item)
             color, rest = _take(rest, COLORS)
-            if color and not has_item:
+            if color and has_item == "vay":  # "váy tím": màu váy
+                spec.accent = color
+            elif color and not has_item:
                 if not color_set:
                     spec.color = color
                     color_set = True
@@ -123,6 +127,8 @@ def to_spec(costume: Costume):
             if rest == before:
                 costume.unknown.append(_nfc(part))
                 break
+    if "toc_dai" in items and ("toc_xoan" in items or "toc_bui" in items):  # đã có kiểu tóc riêng
+        items.remove("toc_dai")
     if "mat_ech" in items and not color_set:
         spec.color = COLORS["xanh lá"]
     spec.accessory = "+".join(items) or "none"

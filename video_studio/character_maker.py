@@ -31,8 +31,10 @@ EYES = {"tron": "Tròn", "long_lanh": "To long lanh", "cham": "Chấm nhỏ"}
 ACCESSORIES = {"none": "Không", "no": "Nơ", "kinh": "Kính", "mu": "Mũ", "khan": "Khăn quàng",
                "vuong_mien": "Vương miện", "tai_nghe": "Tai nghe", "mam_la": "Mầm lá", "no_co": "Nơ cổ",
                "mat_ech": "Mắt ếch", "vuong_mien_nho": "Vương miện công chúa", "toc_dai": "Tóc dài",
-               "mu_phu_thuy": "Mũ phù thuỷ", "ao_choang": "Áo choàng", "rau": "Râu"}
-COSTUME_ONLY = ("mat_ech", "toc_dai", "mu_phu_thuy", "ao_choang", "rau", "vuong_mien_nho")  # không bốc ngẫu nhiên
+               "mu_phu_thuy": "Mũ phù thuỷ", "ao_choang": "Áo choàng", "rau": "Râu",
+               "toc_xoan": "Tóc dài gợn sóng", "toc_bui": "Tóc búi hai bên", "vay": "Váy xoè", "mi_cong": "Mi cong"}
+COSTUME_ONLY = ("mat_ech", "toc_dai", "mu_phu_thuy", "ao_choang", "rau", "vuong_mien_nho", "toc_xoan", "toc_bui",
+                "vay")  # không bốc ngẫu nhiên
 # Nét vẽ: "classic" viền đậm màu phẳng (bản đầu); "soft" khối tròn có đổ bóng, viền mảnh, bóng
 # thạch; "sticker" màu phẳng có một mảng tối, viền đều và viền trắng bao ngoài như hình dán.
 STYLES = {"classic": "Cổ điển", "soft": "Mềm mịn", "sticker": "Hình dán"}
@@ -374,9 +376,35 @@ def _draw_slime_sticker(p: QPainter, s: CharacterSpec):
     _ellipse(p, 255, 340, 18, 18, QColor(255, 255, 255, 230), outline=None)
 
 
+def _draw_dress(p: QPainter, s: CharacterSpec):
+    """Váy xoè (món "vay") phủ nửa dưới thân slime, viền bèo và chuỗi ngọc; vẽ trước tay."""
+    if "vay" not in accessory_items(s) or s.kind != "slime":
+        return
+    col = QColor(s.accent if s.accent.upper() not in ("#FFFFFF", "#FFF") else "#F8BBD0")
+    skirt = QPainterPath(QPointF(102, 680))
+    skirt.cubicTo(QPointF(230, 662), QPointF(370, 662), QPointF(498, 680))
+    skirt.cubicTo(QPointF(520, 740), QPointF(565, 790), QPointF(585, 830))
+    for x0 in (510, 430, 350, 270, 190, 110):  # viền bèo
+        skirt.quadTo(QPointF(x0 + 40, 900), QPointF(x0, 862))
+    skirt.quadTo(QPointF(40, 880), QPointF(15, 830))
+    skirt.cubicTo(QPointF(35, 790), QPointF(80, 740), QPointF(102, 680))
+    _style(p, _shade(col, 640, 900), col.darker(140))
+    p.drawPath(skirt)
+    _style(p, None, QColor(col).darker(118), 5)
+    for x0, x1 in ((200, 150), (300, 300), (400, 450)):  # nếp váy
+        p.drawLine(QPointF(x0, 700), QPointF(x1, 850))
+    _style(p, None, QColor(255, 255, 255, 200), 10)  # đai lưng
+    p.drawArc(QRectF(100, 655, 400, 70), 200 * 16, 140 * 16)
+    for k in range(9):  # chuỗi ngọc
+        x = 200 + k * 25
+        y = 640 + 20 * (1 - ((k - 4) / 4) ** 2)
+        _ellipse(p, x - 8, y - 8, 16, 16, "#FFFFFF", "#B0BEC5", 3)
+
+
 def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bool = True):
     if _LOOK != "classic":
         (_draw_slime_soft if _LOOK == "soft" else _draw_slime_sticker)(p, s)
+        _draw_dress(p, s)
         if arms:
             for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
                 _arm(p, pivot, angle, lambda draw=draw: draw(p))
@@ -450,6 +478,19 @@ def _draw_head(p: QPainter, s: CharacterSpec):
 
 def _draw_eyes(p: QPainter, s: CharacterSpec, mood: str | None = None, look: int = 0):
     """`look`: -1 liếc sang trái, 1 liếc sang phải (chỉ với mặt bình thường)."""
+    _draw_eyes_only(p, s, mood, look)
+    if "mi_cong" in accessory_items(s) and mood != "vui":  # ba sợi mi cong ở đuôi mắt
+        rx, ry = _eye_box(s, mood)
+        _style(p, None, "#2B2B2B", 6)
+        for cx, sx in ((EYE_L, -1), (EYE_R, 1)):
+            for k, (ax, ay) in enumerate(((0.55, -0.85), (0.8, -0.6), (0.95, -0.3))):
+                x0, y0 = cx + sx * rx * ax, EYE_Y + ry * ay
+                path = QPainterPath(QPointF(x0, y0))
+                path.quadTo(QPointF(x0 + sx * 14, y0 - 6), QPointF(x0 + sx * (20 + 3 * k), y0 - 16 + 4 * k))
+                p.drawPath(path)
+
+
+def _draw_eyes_only(p: QPainter, s: CharacterSpec, mood: str | None = None, look: int = 0):
     if mood == "vui":  # mắt cười cong
         for cx in (EYE_L, EYE_R):
             _style(p, None, "#2B2B2B", 9)
@@ -573,6 +614,27 @@ def _draw_accessory_back(p: QPainter, s: CharacterSpec):
         path.cubicTo(QPointF(540, 400 + dy), QPointF(520, 100 + dy), QPointF(300, 110 + dy))
         _style(p, _shade(hair, 110 + dy, 600 + dy), hair.darker(140) if _LOOK != "classic" else "auto")
         p.drawPath(path)
+    if "toc_xoan" in items:  # tóc dài gợn sóng sau lưng, đuôi tóc xoăn lọn
+        hair = QColor(s.hair)
+        path = QPainterPath(QPointF(300, 95 + dy))
+        path.cubicTo(QPointF(120, 90 + dy), QPointF(70, 250 + dy), QPointF(80, 380 + dy))
+        path.cubicTo(QPointF(90, 470 + dy), QPointF(40, 520 + dy), QPointF(55, 600 + dy))
+        path.cubicTo(QPointF(65, 660 + dy), QPointF(120, 690 + dy), QPointF(150, 650 + dy))
+        path.cubicTo(QPointF(170, 690 + dy), QPointF(230, 680 + dy), QPointF(230, 640 + dy))
+        path.lineTo(QPointF(370, 640 + dy))
+        path.cubicTo(QPointF(370, 680 + dy), QPointF(430, 690 + dy), QPointF(450, 650 + dy))
+        path.cubicTo(QPointF(480, 690 + dy), QPointF(535, 660 + dy), QPointF(545, 600 + dy))
+        path.cubicTo(QPointF(560, 520 + dy), QPointF(510, 470 + dy), QPointF(520, 380 + dy))
+        path.cubicTo(QPointF(530, 250 + dy), QPointF(480, 90 + dy), QPointF(300, 95 + dy))
+        _style(p, _shade(hair, 95 + dy, 690 + dy), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(path)
+    if "toc_bui" in items:  # hai búi tóc tròn trên đỉnh đầu
+        hair = QColor(s.hair)
+        for cx in (150, 450):
+            b = _soft_brush(hair, cx, 115 + dy, 85) if _LOOK == "soft" else hair
+            _ellipse(p, cx - 72, 45 + dy, 144, 140, b, hair.darker(140))
+            _style(p, None, QColor(hair).darker(125), 5)
+            p.drawArc(QRectF(cx - 45, 75 + dy, 90, 80), 30 * 16, 120 * 16)
     if "mat_ech" in items:
         c = QColor(s.color)
         for x0 in (95, 365):
@@ -732,6 +794,43 @@ def _draw_item(p: QPainter, s: CharacterSpec, item: str):
         path.cubicTo(QPointF(360, 450), QPointF(240, 450), QPointF(190, 420))
         _style(p, beard, QColor("#BDBDBD"), 6)
         p.drawPath(path)
+    elif item == "toc_xoan":  # mái lệch có lọn rủ hai bên mặt, ánh tóc
+        hair = QColor(s.hair)
+        fringe = QPainterPath(QPointF(105, 300))
+        fringe.cubicTo(QPointF(100, 150), QPointF(200, 92), QPointF(300, 95))
+        fringe.cubicTo(QPointF(410, 92), QPointF(505, 150), QPointF(495, 300))
+        fringe.cubicTo(QPointF(470, 230), QPointF(430, 190), QPointF(380, 175))
+        fringe.cubicTo(QPointF(350, 215), QPointF(300, 225), QPointF(250, 205))
+        fringe.cubicTo(QPointF(220, 230), QPointF(170, 235), QPointF(150, 215))
+        fringe.cubicTo(QPointF(130, 240), QPointF(115, 270), QPointF(105, 300))
+        _style(p, _shade(hair, 92, 300), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(fringe)
+        for sx in (-1, 1):  # lọn tóc rủ trước vai
+            x = lambda v: 300 + sx * (v - 300)  # noqa: E731
+            lock = QPainterPath(QPointF(x(110), 250))
+            lock.cubicTo(QPointF(x(70), 330), QPointF(x(120), 400), QPointF(x(85), 470))
+            lock.cubicTo(QPointF(x(70), 510), QPointF(x(95), 540), QPointF(x(120), 520))
+            lock.cubicTo(QPointF(x(150), 470), QPointF(x(115), 380), QPointF(x(150), 300))
+            lock.closeSubpath()
+            p.drawPath(lock)
+        _style(p, None, QColor(255, 255, 255, 150 if _LOOK == "soft" else 110), 9)
+        p.drawArc(QRectF(170, 120, 260, 120), 40 * 16, 70 * 16)
+    elif item == "toc_bui":  # mái bằng cong và nơ trên hai búi
+        hair = QColor(s.hair)
+        fringe = QPainterPath(QPointF(125, 250))
+        fringe.cubicTo(QPointF(120, 140), QPointF(210, 100), QPointF(300, 102))
+        fringe.cubicTo(QPointF(390, 100), QPointF(480, 140), QPointF(475, 250))
+        for x0 in (420, 360, 300, 240, 180):
+            fringe.quadTo(QPointF(x0 + 30, 195), QPointF(x0, 215))
+        fringe.quadTo(QPointF(150, 200), QPointF(125, 250))
+        _style(p, _shade(hair, 100, 250), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(fringe)
+        for cx in (150, 450):
+            red = QColor("#FF6F91")
+            bow = _shade(red, 100, 150)
+            _poly(p, [(cx, 125), (cx - 45, 100), (cx - 45, 152)], bow, red.darker(150), 5)
+            _poly(p, [(cx, 125), (cx + 45, 100), (cx + 45, 152)], bow, red.darker(150), 5)
+            _ellipse(p, cx - 13, 112, 26, 26, bow, red.darker(150), 5)
     elif item == "khan":
         scarf = QColor("#E84A5F")
         _style(p, _shade(scarf, 440, 590), scarf.darker(150))
