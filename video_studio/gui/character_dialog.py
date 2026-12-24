@@ -9,11 +9,12 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QSpinBox, QVBoxLayout,
+    QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .. import character_maker as cm
 from .. import notionists as nt
+from ..lipsync import EMOTIONS
 from ..voice import VIETNAMESE_VOICES
 
 TALK = "XBCDCBXECBDCX"  # chuỗi khẩu hình để xem trước nhân vật đang nói
@@ -29,6 +30,15 @@ class CharacterDialog(QDialog):
         self.saved: Path | None = None
         self._frame = 0
 
+        self.mascot = QComboBox()
+        self.mascot.addItem("Tự chọn", "")
+        for key, cfg in cm.MASCOTS.items():
+            self.mascot.addItem(f"Slime {key} ({cm.ACCESSORIES[cfg['accessory']].lower()})", key)
+        self.mascot.currentIndexChanged.connect(self._apply_mascot)
+        self.mood = QComboBox()
+        self.mood.addItem("Bình thường", None)
+        for key, label in EMOTIONS.items():
+            self.mood.addItem(label, key)
         self.name = QLineEdit("Mèo")
         self.kind = QComboBox()
         for key, label in cm.KINDS.items():
@@ -39,9 +49,17 @@ class CharacterDialog(QDialog):
         self.eyes = QComboBox()
         for key, label in cm.EYES.items():
             self.eyes.addItem(label, key)
-        self.accessory = QComboBox()
-        for key, label in cm.ACCESSORIES.items():
-            self.accessory.addItem(label, key)
+        # Ba ô phụ kiện: mặc nhiều món cùng lúc (vd. mắt ếch + vương miện + áo choàng)
+        self.accessories = [QComboBox() for _ in range(3)]
+        for box in self.accessories:
+            for key, label in cm.ACCESSORIES.items():
+                box.addItem(label, key)
+        self.accessory = self.accessories[0]
+        self.accessory_row = QWidget()
+        acc_layout = QHBoxLayout(self.accessory_row)
+        acc_layout.setContentsMargins(0, 0, 0, 0)
+        for box in self.accessories:
+            acc_layout.addWidget(box)
         self.voice = QComboBox()
         for key, label in VIETNAMESE_VOICES.items():
             self.voice.addItem(label, key)
@@ -72,13 +90,14 @@ class CharacterDialog(QDialog):
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         form = QFormLayout()
+        form.addRow("Mẫu linh vật", self.mascot)
         form.addRow("Tên (dùng trong kịch bản)", self.name)
         form.addRow("Loài", self.kind)
         form.addRow("Màu lông / da", self.color)
         form.addRow("Màu bụng / áo", self.accent)
         form.addRow("Màu tóc (người)", self.hair)
         form.addRow("Mắt", self.eyes)
-        form.addRow("Phụ kiện", self.accessory)
+        form.addRow("Phụ kiện", self.accessory_row)
         for group, label in nt.PARTS.items():
             form.addRow(label, self.parts[group])
         self.form = form
@@ -96,13 +115,18 @@ class CharacterDialog(QDialog):
         btns.addStretch()
         btns.addWidget(save)
 
+        side = QVBoxLayout()
+        side.addWidget(self.preview)
+        side.addWidget(QLabel("Xem biểu cảm"))
+        side.addWidget(self.mood)
+        side.addStretch()
         top = QHBoxLayout()
         top.addLayout(form)
-        top.addWidget(self.preview)
+        top.addLayout(side)
         root = QVBoxLayout(self)
         root.addLayout(top)
-        root.addWidget(QLabel("Nhân vật được vẽ sẵn đủ khẩu hình để nhép miệng. Thư mục tạo ra có thể "
-                              "sửa tiếp bằng phần mềm vẽ bất kỳ."))
+        root.addWidget(QLabel("Nhân vật được vẽ sẵn đủ khẩu hình để nhép miệng và 4 biểu cảm (kịch bản ghi "
+                              "\"Tên (vui): lời\"). Thư mục tạo ra có thể sửa tiếp bằng phần mềm vẽ bất kỳ."))
         root.addLayout(btns)
 
         # Vẽ lại sau khi ngừng chỉnh một chút: kiểu nét vẽ tay mất khoảng 1 giây để dựng.
@@ -112,7 +136,7 @@ class CharacterDialog(QDialog):
         self._debounce.timeout.connect(self._redraw)
         # lambda: nếu nối thẳng, giá trị của tín hiệu bị hiểu là số mili giây của start(msec)
         restart = lambda *_: self._debounce.start()  # noqa: E731
-        for combo in (self.kind, self.eyes, self.accessory):
+        for combo in (self.kind, self.eyes, *self.accessories):
             combo.currentIndexChanged.connect(restart)
         for b in (self.color, self.accent, self.hair):
             b.clicked.connect(restart)
@@ -125,10 +149,15 @@ class CharacterDialog(QDialog):
         self.set_spec(cm.CharacterSpec("Lan", cm.HAND_DRAWN, nt.SKIN[0], "#90CAF9", "#3B2A20",
                                        parts=nt.default_parts()))
 
+    def _apply_mascot(self) -> None:
+        key = self.mascot.currentData()
+        if key:
+            self.set_spec(cm.mascot_spec(key))
+
     # ----- thông số <-> giao diện -----
     def _update_fields(self) -> None:
         hand = self.kind.currentData() == cm.HAND_DRAWN
-        for w in (self.eyes, self.accessory):
+        for w in (self.eyes, self.accessory_row):
             self.form.setRowVisible(w, not hand)
         for w in self.parts.values():
             self.form.setRowVisible(w, hand)
@@ -144,14 +173,23 @@ class CharacterDialog(QDialog):
         return cm.CharacterSpec(
             name=self.name.text().strip(), kind=self.kind.currentData(), color=self.color.color,
             accent=self.accent.color, hair=self.hair.color, eyes=self.eyes.currentData(),
-            accessory=self.accessory.currentData(), voice=self.voice.currentData(),
+            accessory=self._accessory(), voice=self.voice.currentData(),
             pitch=f"{self.pitch.value():+d}Hz",
             parts=self._parts() if self.kind.currentData() == cm.HAND_DRAWN else {})
 
+    def _accessory(self) -> str:
+        items: list[str] = []
+        for box in self.accessories:
+            key = box.currentData()
+            if key and key != "none" and key not in items:
+                items.append(key)
+        return "+".join(items) or "none"
+
     def set_spec(self, s: cm.CharacterSpec) -> None:
         self.name.setText(s.name)
-        for combo, value in ((self.kind, s.kind), (self.eyes, s.eyes), (self.accessory, s.accessory),
-                             (self.voice, s.voice)):
+        items = (cm.accessory_items(s) + ["none"] * 3)[:3]
+        for combo, value in ((self.kind, s.kind), (self.eyes, s.eyes), (self.voice, s.voice),
+                             *zip(self.accessories, items)):
             i = combo.findData(value)
             if i >= 0:
                 combo.setCurrentIndex(i)
@@ -188,7 +226,8 @@ class CharacterDialog(QDialog):
 
     def _tick(self) -> None:
         self._frame += 1
-        img = cm.compose(self._layers, TALK[self._frame % len(TALK)], self._frame % 30 in (0, 1))
+        img = cm.compose(self._layers, TALK[self._frame % len(TALK)], self._frame % 30 in (0, 1),
+                         self.mood.currentData())
         self.preview.setPixmap(QPixmap.fromImage(img).scaled(
             self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 

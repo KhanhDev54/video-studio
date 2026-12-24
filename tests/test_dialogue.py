@@ -248,7 +248,7 @@ def test_two_actors_fit_side_by_side_in_vertical_frame(tmp_path, monkeypatch):
     actors = [scenes.Actor(tmp_path / "f%05d.png", "0"), scenes.Actor(tmp_path / "g%05d.png", "0")]
     scenes._render_scene("ffmpeg", scene, "none", 1.0, None, s, tmp_path / "o.mp4", None, actors)
     graph = seen["cmd"][seen["cmd"].index("-filter_complex") + 1]
-    assert graph.count("scale='min(iw,206)':-2") == 2  # (360 - 2*14) / 2 * 1.25
+    assert graph.count(",206)':-2") == 2  # bề ngang tối đa (360 - 2*14) / 2 * 1.25
     seen.clear()
     scenes._render_scene("ffmpeg", scene, "none", 1.0, None, s, tmp_path / "o.mp4", None, actors[:1])
     assert "min(iw" not in seen["cmd"][seen["cmd"].index("-filter_complex") + 1]

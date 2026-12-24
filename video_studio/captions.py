@@ -179,8 +179,55 @@ def _escape(text: str) -> str:
     return text.replace("\\", "\\\u200b").replace("{", "\\{").replace("}", "\\}").replace("\n", "\\N")
 
 
+@dataclass(frozen=True)
+class Bubble:
+    """Bong bóng lời thoại (câu ngắn của nhân vật đang quay cận), vẽ phía trên đầu nhân vật."""
+    start: float
+    end: float
+    text: str
+
+
+def _bubble_events(width: int, height: int, b: Bubble, font_size: int) -> list[str]:
+    """Bóng trắng viền đậm có đuôi chỉ xuống nhân vật, chữ to đậm ở giữa, bật ra khi xuất hiện.
+    Hình vẽ bằng lệnh vẽ ASS (\\p1), toạ độ tính từ tâm bóng để phóng to quanh tâm."""
+    text = " ".join(b.text.split())
+    size = font_size
+    est = lambda sz: len(text) * sz * 0.58  # noqa: E731  (ước lượng bề rộng chữ đậm, một dòng)
+    portrait = height > width
+    # Bóng nằm bên trái, dưới tiêu đề, không lấn sang ô người nghe ở góc trên phải. Câu dài thì
+    # ngắt thành hai dòng trước khi phải thu nhỏ chữ.
+    room = width * 0.5
+    lines = [text]
+    words = text.split()
+    if est(size) + size * 1.4 > room and len(words) > 1:
+        cut = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:]))))
+        lines = [" ".join(words[:cut]), " ".join(words[cut:])]
+    longest = max(lines, key=len)
+    width_of = lambda sz: len(longest) * sz * 0.58 + sz * 1.4  # noqa: E731
+    while width_of(size) > room and size > 20:
+        size = int(size * 0.9)
+    w = int(width_of(size))
+    h = int(size * (0.7 + 1.2 * len(lines)))
+    cx = int(max(width * (0.32 if portrait else 0.22), w / 2 + width * 0.04))
+    cy = int(max(height * 0.2, height * 0.165 + h / 2))  # dưới tiêu đề (phía trên giữa)
+    r = min(h // 2, 40)
+    x0, y0, x1, y1 = -w // 2, -h // 2, w // 2, h // 2
+    rect = (f"m {x0 + r} {y0} l {x1 - r} {y0} b {x1} {y0} {x1} {y0} {x1} {y0 + r} l {x1} {y1 - r} "
+            f"b {x1} {y1} {x1} {y1} {x1 - r} {y1} l {x0 + r} {y1} b {x0} {y1} {x0} {y1} {x0} {y1 - r} "
+            f"l {x0} {y0 + r} b {x0} {y0} {x0} {y0} {x0 + r} {y0}")
+    tail = f"m {w // 8} {y1 - 6} l {w // 8 + size} {y1 - 6} l {w // 4 + size} {y1 + int(size * 1.3)}"
+    pop = "\\fscx40\\fscy40\\t(0,140,\\fscx100\\fscy100)\\fad(60,120)"
+    shape = f"\\an7\\pos({cx},{cy})\\bord6\\shad0\\1c&HFFFFFF&\\3c&H222222&{pop}\\p1"
+    t0, t1 = _ts(b.start), _ts(b.end)
+    body = "\\N".join(_escape(line) for line in lines)
+    return [f"Dialogue: 2,{t0},{t1},Bubble,,0,0,0,,{{{shape}}}{tail}{{\\p0}}",
+            f"Dialogue: 3,{t0},{t1},Bubble,,0,0,0,,{{{shape}}}{rect}{{\\p0}}",
+            f"Dialogue: 4,{t0},{t1},Bubble,,0,0,0,,{{\\an5\\pos({cx},{cy})\\fs{size}\\bord0\\shad0"
+            f"\\1c&H2B2BE5&{pop}}}{body}"]
+
+
 def build_ass(width: int, height: int, duration: float, title: TitleSettings,
-              subtitle: SubtitleSettings, cues: list[Cue]) -> str:
+              subtitle: SubtitleSettings, cues: list[Cue], bubbles: list[Bubble] = ()) -> str:
     def style(name, s, align):
         return (f"Style: {name},{s.font},{s.font_size},{_ass_color(s.color)},&H000000FF,"
                 f"{_ass_color(s.outline_color)},&H64000000,-1,0,0,0,100,100,0,0,1,{s.outline},1,"
@@ -199,6 +246,8 @@ def build_ass(width: int, height: int, duration: float, title: TitleSettings,
         "Alignment, MarginL, MarginR, MarginV, Encoding",
         style("Title", title, 8),  # 8 = giữa phía trên
         style("Sub", subtitle, 2),  # 2 = giữa phía dưới
+        f"Style: Bubble,{subtitle.font},{subtitle.font_size},&H00222222,&H000000FF,&H00222222,&H00000000,"
+        "-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -209,4 +258,8 @@ def build_ass(width: int, height: int, duration: float, title: TitleSettings,
         for c in cues:
             if c.text.strip() and c.start < duration:
                 lines.append(f"Dialogue: 0,{_ts(c.start)},{_ts(min(c.end, duration))},Sub,,0,0,0,,{_escape(c.text)}")
+    for b in bubbles:
+        if b.text.strip() and b.start < duration:
+            lines += _bubble_events(width, height, Bubble(b.start, min(b.end, duration), b.text),
+                                    int(min(width, height) * 0.08))
     return "\n".join(lines) + "\n"

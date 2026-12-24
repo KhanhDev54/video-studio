@@ -2,7 +2,8 @@
 
 Chọn loài, màu, kiểu mắt, phụ kiện -> vẽ ra bộ PNG đúng định dạng của lipsync.Character:
 body.png, mouth_X.png ... mouth_H.png (đủ 9 khẩu hình Rhubarb) và blink.png, kèm nhanvat.json
-chứa giọng đọc. Vẽ bằng QPainter của PySide6 nên không cần thêm thư viện nào."""
+chứa giọng đọc. Mỗi biểu cảm (vui, buồn, giận, ngạc nhiên) có thêm body_<bc>.png (mặt và tư thế
+tay riêng), blink_<bc>.png và mouth_X_<bc>.png (miệng lúc nghỉ). Vẽ bằng QPainter của PySide6 nên không cần thêm thư viện nào."""
 
 from __future__ import annotations
 
@@ -13,23 +14,52 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import (
+    QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient,
+    QTransform,
+)
 
-from .lipsync import SHAPES
+from .lipsync import EMOTIONS, SHAPES
 from .settings import _WINDOWS_RESERVED
 
 W, H = 600, 900  # khung hình nhân vật (dọc), mọi lớp PNG cùng kích thước
 
-KINDS = {"nguoi_ve_tay": "Người (nét vẽ tay)", "meo": "Mèo", "cho": "Chó", "tho": "Thỏ", "gau": "Gấu",
-         "nguoi": "Người (hoạt hình)", "quai_vat": "Quái vật"}
+KINDS = {"nguoi_ve_tay": "Người (nét vẽ tay)", "slime": "Slime", "meo": "Mèo", "cho": "Chó", "tho": "Thỏ",
+         "gau": "Gấu", "nguoi": "Người (hoạt hình)", "quai_vat": "Quái vật"}
 HAND_DRAWN = "nguoi_ve_tay"  # bộ Notionists (CC0), xem notionists.py; các loài còn lại app tự vẽ
 EYES = {"tron": "Tròn", "long_lanh": "To long lanh", "cham": "Chấm nhỏ"}
-ACCESSORIES = {"none": "Không", "no": "Nơ", "kinh": "Kính", "mu": "Mũ", "khan": "Khăn quàng"}
+ACCESSORIES = {"none": "Không", "no": "Nơ", "kinh": "Kính", "mu": "Mũ", "khan": "Khăn quàng",
+               "vuong_mien": "Vương miện", "tai_nghe": "Tai nghe", "mam_la": "Mầm lá", "no_co": "Nơ cổ",
+               "mat_ech": "Mắt ếch", "vuong_mien_nho": "Vương miện công chúa", "toc_dai": "Tóc dài",
+               "mu_phu_thuy": "Mũ phù thuỷ", "ao_choang": "Áo choàng", "rau": "Râu",
+               "toc_xoan": "Tóc dài gợn sóng", "toc_bui": "Tóc búi hai bên", "vay": "Váy xoè", "mi_cong": "Mi cong"}
+COSTUME_ONLY = ("mat_ech", "toc_dai", "mu_phu_thuy", "ao_choang", "rau", "vuong_mien_nho", "toc_xoan", "toc_bui",
+                "vay")  # không bốc ngẫu nhiên
+# Nét vẽ: "classic" viền đậm màu phẳng (bản đầu); "soft" khối tròn có đổ bóng, viền mảnh, bóng
+# thạch; "sticker" màu phẳng có một mảng tối, viền đều và viền trắng bao ngoài như hình dán.
+STYLES = {"classic": "Cổ điển", "soft": "Mềm mịn", "sticker": "Hình dán"}
+_LOOK = "classic"  # nét vẽ đang dùng, đặt bởi _use() ở đầu mỗi hàm vẽ công khai
+
+
+def _use(s: "CharacterSpec") -> None:
+    global _LOOK
+    _LOOK = s.style if s.style in STYLES else "classic"
+
+
+# Mặc nhiều món một lúc: nối bằng "+", ví dụ "mat_ech+vuong_mien+ao_choang".
+_BACK = ("toc_dai", "ao_choang", "mat_ech")  # món vẽ sau lưng (trước khi vẽ thân)
+
+
+def accessory_items(s: "CharacterSpec") -> list[str]:
+    return [a for a in s.accessory.split("+") if a and a != "none"]
+# Tư thế tay theo biểu cảm: góc xoay (độ) của tay trái, tay phải. 0 = buông thõng.
+POSES = {None: (0, 0), "vui": (0, -150), "buon": (-6, 6), "gian": (25, -25), "ngac": (150, -150)}
 
 # Bảng màu gợi ý cho nút "Ngẫu nhiên"
 FUR = ["#F4A340", "#8D6E63", "#BDBDBD", "#FFFFFF", "#5D4037", "#F6D7A7", "#424242", "#E0A96D"]
 SKIN = ["#FFDBB4", "#F1C27D", "#E0AC69", "#C68642", "#8D5524"]
 BRIGHT = ["#7E57C2", "#26A69A", "#EF5350", "#42A5F5", "#9CCC65", "#FFCA28", "#EC407A"]
+SLIME = ["#7ED957", "#4FC3F7", "#FF8AB3", "#B388FF", "#FFB74D", "#4DD0C4"]
 HAIR = ["#3B2A20", "#1C1C1C", "#A0522D", "#E6C27A", "#B03A2E"]
 
 EYE_L, EYE_R, EYE_Y = 225, 375, 285
@@ -50,6 +80,25 @@ class CharacterSpec:
     rate: str = "+0%"
     pitch: str = "+0Hz"
     parts: dict[str, str] = field(default_factory=dict)  # bộ phận đã chọn cho kiểu "nét vẽ tay"
+    style: str = "soft"  # nét vẽ, xem STYLES
+
+
+# Linh vật slime dựng sẵn (nút "Mẫu linh vật" trong cửa sổ Tạo nhân vật). Tên đổi tuỳ ý.
+MASCOTS = {
+    "Mầm": dict(color="#7ED957", accessory="mam_la", eyes="tron", pitch="+20Hz"),
+    "Bíp": dict(color="#4FC3F7", accessory="tai_nghe", eyes="long_lanh", pitch="+10Hz",
+                voice="vi-VN-NamMinhNeural"),
+    "Dâu": dict(color="#FF8AB3", accessory="no", eyes="long_lanh", pitch="+30Hz"),
+    "Vương": dict(color="#B388FF", accessory="vuong_mien", eyes="tron", pitch="+0Hz",
+                  voice="vi-VN-NamMinhNeural"),
+    "Cam": dict(color="#FFB74D", accessory="mu", eyes="cham", pitch="+15Hz", voice="vi-VN-NamMinhNeural"),
+    "Ngọc": dict(color="#4DD0C4", accessory="kinh", eyes="tron", pitch="+5Hz"),
+}
+
+
+def mascot_spec(name: str) -> CharacterSpec:
+    """Thông số linh vật slime dựng sẵn theo tên trong MASCOTS."""
+    return CharacterSpec(name=name, kind="slime", accent="#FFFFFF", **MASCOTS[name])
 
 
 def random_spec(seed: int | None = None, name: str = "Nhân vật") -> CharacterSpec:
@@ -61,11 +110,12 @@ def random_spec(seed: int | None = None, name: str = "Nhân vật") -> Character
         from . import notionists as nt
         return CharacterSpec(name=name, kind=kind, color=rng.choice(nt.SKIN), accent=rng.choice(nt.SHIRT),
                              hair=rng.choice(nt.HAIR), parts=nt.random_parts(rng), **voice)
-    color = rng.choice(SKIN if kind == "nguoi" else BRIGHT if kind == "quai_vat" else FUR)
+    color = rng.choice(SKIN if kind == "nguoi" else BRIGHT if kind == "quai_vat" else
+                       SLIME if kind == "slime" else FUR)
     accent = rng.choice(BRIGHT if kind == "nguoi" else ["#FFFFFF", "#FFF3E0", "#FCE4EC", "#F5F5F5"])
     return CharacterSpec(
         name=name, kind=kind, color=color, accent=accent, hair=rng.choice(HAIR),
-        eyes=rng.choice(list(EYES)), accessory=rng.choice(list(ACCESSORIES)), **voice)
+        eyes=rng.choice(list(EYES)), accessory=rng.choice([a for a in ACCESSORIES if a not in COSTUME_ONLY]), **voice)
 
 
 # ---------- vẽ ----------
@@ -78,10 +128,31 @@ def _canvas() -> tuple[QImage, QPainter]:
     return img, p
 
 
-def _style(p: QPainter, fill: QColor | str | None, outline: QColor | str | None = "auto", width: float = 7):
-    """outline="auto": viền đậm hơn màu tô; None: không viền."""
+def _style(p: QPainter, fill, outline: QColor | str | None = "auto", width: float = 7):
+    """`fill`: màu, QBrush (dải màu) hoặc None. outline="auto": viền đậm hơn màu tô; None: không viền."""
     if outline == "auto":
-        outline = QColor(fill).darker(170) if fill is not None else None
+        base = fill
+        if isinstance(fill, QBrush):  # dải màu: lấy màu giữa dải làm gốc cho viền
+            stops = fill.gradient().stops() if fill.gradient() is not None else []
+            base = stops[len(stops) // 2][1] if stops else fill.color()
+        if base is None:
+            outline = None
+        elif _LOOK == "soft":
+            outline = QColor(base).darker(140)
+        elif _LOOK == "sticker":
+            outline = QColor("#3A3A46")
+        else:
+            outline = QColor(base).darker(170)
+    if _LOOK == "soft":
+        width *= 0.6
+    elif _LOOK == "sticker":
+        width = max(5.0, width * 0.8)
+    if isinstance(fill, QBrush):
+        p.setBrush(fill)
+        fill = None
+        brush_set = True
+    else:
+        brush_set = False
     if outline is None:
         p.setPen(Qt.PenStyle.NoPen)
     else:
@@ -89,7 +160,48 @@ def _style(p: QPainter, fill: QColor | str | None, outline: QColor | str | None 
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
-    p.setBrush(QColor(fill) if fill is not None else Qt.BrushStyle.NoBrush)
+    if not brush_set:
+        p.setBrush(QColor(fill) if fill is not None else Qt.BrushStyle.NoBrush)
+
+
+def _soft_brush(c: QColor, cx: float, cy: float, r: float, dy: float = 0) -> QBrush:
+    """Dải màu tròn: sáng ở góc trên trái, tối dần ra mép (khối tròn có ánh sáng)."""
+    g = QRadialGradient(QPointF(cx, cy), r, QPointF(cx - r * 0.12, cy - r * 0.15))
+    g.setColorAt(0.0, QColor(c).lighter(122))
+    g.setColorAt(0.5, QColor(c))
+    g.setColorAt(1.0, QColor(c).darker(122))
+    b = QBrush(g)
+    if dy:
+        b.setTransform(QTransform.fromTranslate(0, -dy))
+    return b
+
+
+def _fill(s: "CharacterSpec", dy: float = 0):
+    """Màu thân để tô: dải màu ở nét "soft", màu phẳng ở nét khác. `dy`: painter đã dời xuống dy."""
+    c = QColor(s.color)
+    if _LOOK == "soft":
+        if s.kind == "slime":
+            return _soft_brush(c, 280, 470, 430, dy)
+        return _soft_brush(c, 280, 300, 330, dy)
+    return c
+
+
+def _sticker_border(img: QImage, px: int = 12) -> None:
+    """Viền trắng bao ngoài hình (nét "sticker"): vẽ bóng trắng của hình lệch quanh 16 hướng phía sau."""
+    import math
+
+    mask = QImage(img.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    mask.fill(Qt.GlobalColor.white)
+    mp = QPainter(mask)
+    mp.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    mp.drawImage(0, 0, img)
+    mp.end()
+    p = QPainter(img)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        p.drawImage(QPointF(px * math.cos(a), px * math.sin(a)), mask)
+    p.end()
 
 
 def _ellipse(p, x, y, w, h, fill, outline="auto", width=7):
@@ -102,8 +214,9 @@ def _poly(p, pts, fill, outline="auto", width=7):
     p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
 
 
-def _face_color(s: CharacterSpec) -> QColor:
-    return QColor(s.color)
+def _face_color(s: CharacterSpec, dy: float = 0):
+    """Màu phủ lên mắt (mắt nhắm, mắt liếc): trùng với màu thân ở chỗ đó, kể cả khi thân tô dải màu."""
+    return _fill(s, dy)
 
 
 def _draw_ears_back(p: QPainter, s: CharacterSpec):
@@ -130,27 +243,214 @@ def _draw_ears_back(p: QPainter, s: CharacterSpec):
             _ellipse(p, x0, 270, 50, 75, c)
 
 
-def _draw_body(p: QPainter, s: CharacterSpec):
+def _arm(p: QPainter, pivot: tuple[float, float], angle: float, draw) -> None:
+    """Vẽ một tay xoay quanh vai `pivot`."""
+    p.save()
+    p.translate(*pivot)
+    p.rotate(angle)
+    p.translate(-pivot[0], -pivot[1])
+    draw()
+    p.restore()
+
+
+def _arm_specs(s: CharacterSpec) -> list[tuple[tuple[float, float], object]]:
+    """[(vai, hàm vẽ tay ở góc 0)] cho tay trái, tay phải."""
+    c, a = QColor(s.color), QColor(s.accent)
+    if s.kind == "slime":
+        if _LOOK == "classic":
+            return [((x0 + 35, 650), lambda p, x0=x0: _ellipse(p, x0, 630, 70, 115, c, c.darker(150), 7))
+                    for x0 in (55, 475)]
+        return [((x0 + 35, 650), lambda p, x0=x0: _ellipse(p, x0, 630, 70, 115,
+                                                            _soft_brush(c, x0 + 25, 660, 90)
+                                                            if _LOOK == "soft" else c))
+                for x0 in (55, 475)]
+    human = s.kind == "nguoi"
+    limb = a if human else c
+
+    def draw(p, x0):
+        _ellipse(p, x0, 480, 80, 230, _soft_brush(limb, x0 + 30, 560, 150) if _LOOK == "soft" else limb)
+        if human:  # bàn tay
+            _ellipse(p, x0 + 8, 670, 64, 64, c)
+    return [((x0 + 40, 500), lambda p, x0=x0: draw(p, x0)) for x0 in (110, 410)]
+
+
+def _draw_body(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bool = True):
     c, a = QColor(s.color), QColor(s.accent)
     human = s.kind == "nguoi"
     limb = a if human else c
     # chân, thân, tay
     for x0 in (205, 315):
-        _ellipse(p, x0, 735, 80, 150, QColor("#33415C") if human else c)
-    _style(p, a if human else c)
+        leg = QColor("#33415C") if human else c
+        _ellipse(p, x0, 735, 80, 150, _soft_brush(leg, x0 + 30, 780, 110) if _LOOK == "soft" else leg)
+    torso = a if human else c
+    _style(p, _soft_brush(torso, 290, 560, 260) if _LOOK == "soft" else torso)
     p.drawRoundedRect(QRectF(165, 445, 270, 335), 110, 110)
     if not human:
         _ellipse(p, 220, 515, 160, 225, a, outline=None)
-    for x0 in (110, 410):
-        _ellipse(p, x0, 480, 80, 230, limb)
-    if human:  # bàn tay
-        for x0 in (118, 418):
-            _ellipse(p, x0, 670, 64, 64, c)
+    if arms:
+        for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
+            _arm(p, pivot, angle, lambda draw=draw: draw(p))
+
+
+SLIME_DY = 185  # slime thấp và bè: mặt (mắt, miệng, phụ kiện) dời xuống so với các loài khác
+
+
+def face_offset(s: CharacterSpec) -> float:
+    """Độ dời dọc của mặt so với EYE_Y/MOUTH (khẩu hình và mắt nhắm dời theo)."""
+    return SLIME_DY if s.kind == "slime" else 0
+
+
+def _slime_path() -> QPainterPath:
+    """Khối thạch: đỉnh tròn, hai bên chảy bè ra, đáy gợn sóng."""
+    path = QPainterPath(QPointF(25, 815))
+    path.cubicTo(QPointF(25, 720), QPointF(95, 690), QPointF(100, 560))
+    path.cubicTo(QPointF(105, 400), QPointF(190, 305), QPointF(300, 305))
+    path.cubicTo(QPointF(410, 305), QPointF(495, 400), QPointF(500, 560))
+    path.cubicTo(QPointF(505, 690), QPointF(575, 720), QPointF(575, 815))
+    # đáy gợn sóng (phải -> trái)
+    path.cubicTo(QPointF(578, 865), QPointF(510, 880), QPointF(475, 858))
+    path.cubicTo(QPointF(440, 885), QPointF(390, 885), QPointF(360, 862))
+    path.cubicTo(QPointF(320, 890), QPointF(275, 890), QPointF(240, 862))
+    path.cubicTo(QPointF(205, 885), QPointF(155, 885), QPointF(125, 858))
+    path.cubicTo(QPointF(90, 880), QPointF(22, 865), QPointF(25, 815))
+    return path
+
+
+def _draw_slime_soft(p: QPainter, s: CharacterSpec):
+    """Slime nét "soft": khối thạch tô dải màu, viền mảnh, ánh sáng phản chiếu ở đáy, bóng đổ mờ."""
+    c = QColor(s.color)
+    sh = QRadialGradient(QPointF(300, 868), 300)
+    sh.setColorAt(0, QColor(0, 0, 0, 70))
+    sh.setColorAt(1, QColor(0, 0, 0, 0))
+    p.save()
+    p.setTransform(QTransform(1, 0, 0, 0.12, 0, 868 * 0.88), True)
+    _ellipse(p, 0, 568, 600, 600, QBrush(sh), outline=None)
+    p.restore()
+    path = _slime_path()
+    _style(p, _fill(s), QColor(c).darker(140), 8)
+    p.drawPath(path)
+    p.save()
+    p.setClipPath(path)
+    glow = QRadialGradient(QPointF(300, 900), 260)  # ánh sáng xuyên qua thạch ở đáy
+    glow.setColorAt(0, QColor(255, 255, 255, 80))
+    glow.setColorAt(1, QColor(255, 255, 255, 0))
+    _ellipse(p, 40, 640, 520, 520, QBrush(glow), outline=None)
+    rim = QPen(QColor(255, 255, 255, 70), 10)  # viền sáng bên trong mép trái
+    p.setPen(rim)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path.translated(10, 6))
+    p.restore()
+    hl = QLinearGradient(QPointF(0, 330), QPointF(0, 400))
+    hl.setColorAt(0, QColor(255, 255, 255, 220))
+    hl.setColorAt(1, QColor(255, 255, 255, 30))
+    p.save()
+    p.translate(205, 365)
+    p.rotate(-28)
+    _ellipse(p, -55, -24, 110, 48, QBrush(hl), outline=None)
+    p.restore()
+    _ellipse(p, 262, 332, 22, 22, QColor(255, 255, 255, 210), outline=None)
+    _ellipse(p, 118, 600, 18, 70, QColor(255, 255, 255, 90), outline=None)
+    for x0, y0, r in ((440, 700, 14), (470, 735, 8)):
+        _ellipse(p, x0, y0, r, r, QColor(255, 255, 255, 120), outline=None)
+
+
+def _draw_slime_sticker(p: QPainter, s: CharacterSpec):
+    """Slime nét "sticker": màu phẳng, một mảng tối bên phải, viền đều; viền trắng thêm sau."""
+    c = QColor(s.color)
+    path = _slime_path()
+    _style(p, c)
+    p.drawPath(path)
+    p.save()
+    p.setClipPath(path)
+    shade = QPainterPath(QPointF(600, 250))
+    shade.cubicTo(QPointF(420, 420), QPointF(470, 760), QPointF(300, 900))
+    shade.lineTo(QPointF(620, 900))
+    shade.closeSubpath()
+    _style(p, QColor(c).darker(113), outline=None)
+    p.drawPath(shade)
+    p.restore()
+    _style(p, None)
+    p.setPen(QPen(QColor("#3A3A46"), 7))
+    p.drawPath(path)
+    _ellipse(p, 175, 350, 70, 34, QColor(255, 255, 255, 230), outline=None)
+    _ellipse(p, 255, 340, 18, 18, QColor(255, 255, 255, 230), outline=None)
+
+
+def _draw_dress(p: QPainter, s: CharacterSpec):
+    """Váy xoè (món "vay") phủ nửa dưới thân slime, viền bèo và chuỗi ngọc; vẽ trước tay."""
+    if "vay" not in accessory_items(s) or s.kind != "slime":
+        return
+    col = QColor(s.accent if s.accent.upper() not in ("#FFFFFF", "#FFF") else "#F8BBD0")
+    skirt = QPainterPath(QPointF(102, 680))
+    skirt.cubicTo(QPointF(230, 662), QPointF(370, 662), QPointF(498, 680))
+    skirt.cubicTo(QPointF(520, 740), QPointF(565, 790), QPointF(585, 830))
+    for x0 in (510, 430, 350, 270, 190, 110):  # viền bèo
+        skirt.quadTo(QPointF(x0 + 40, 900), QPointF(x0, 862))
+    skirt.quadTo(QPointF(40, 880), QPointF(15, 830))
+    skirt.cubicTo(QPointF(35, 790), QPointF(80, 740), QPointF(102, 680))
+    _style(p, _shade(col, 640, 900), col.darker(140))
+    p.drawPath(skirt)
+    _style(p, None, QColor(col).darker(118), 5)
+    for x0, x1 in ((200, 150), (300, 300), (400, 450)):  # nếp váy
+        p.drawLine(QPointF(x0, 700), QPointF(x1, 850))
+    _style(p, None, QColor(255, 255, 255, 200), 10)  # đai lưng
+    p.drawArc(QRectF(100, 655, 400, 70), 200 * 16, 140 * 16)
+    for k in range(9):  # chuỗi ngọc
+        x = 200 + k * 25
+        y = 640 + 20 * (1 - ((k - 4) / 4) ** 2)
+        _ellipse(p, x - 8, y - 8, 16, 16, "#FFFFFF", "#B0BEC5", 3)
+
+
+def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bool = True):
+    if _LOOK != "classic":
+        (_draw_slime_soft if _LOOK == "soft" else _draw_slime_sticker)(p, s)
+        _draw_dress(p, s)
+        if arms:
+            for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
+                _arm(p, pivot, angle, lambda draw=draw: draw(p))
+        return
+    c = QColor(s.color)
+    _ellipse(p, 15, 845, 570, 45, QColor(0, 0, 0, 40), outline=None)  # bóng đổ
+    path = _slime_path()
+    _style(p, c, c.darker(150), 8)
+    p.drawPath(path)
+    # vùng tối ở đáy cho cảm giác khối; vùng mặt giữ đúng màu gốc (mắt nhắm phủ màu gốc lên)
+    p.save()
+    p.setClipPath(path)
+    _ellipse(p, -60, 735, 720, 260, QColor(c).darker(115), outline=None)
+    p.restore()
+    p.setPen(QPen(QColor(c).darker(150), 8))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    # bóng sáng kiểu thạch
+    _ellipse(p, 165, 345, 85, 46, QColor(255, 255, 255, 170), outline=None)
+    _ellipse(p, 258, 330, 24, 20, QColor(255, 255, 255, 170), outline=None)
+    _ellipse(p, 120, 640, 22, 60, QColor(255, 255, 255, 90), outline=None)
+    for x0, y0, r in ((440, 700, 16), (200, 770, 13), (470, 770, 10)):  # bọt nhỏ
+        _ellipse(p, x0, y0, r, r, QColor(255, 255, 255, 110), outline=None)
+    if arms:  # tay thạch nhỏ hai bên (đổi tư thế theo biểu cảm)
+        for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
+            _arm(p, pivot, angle, lambda draw=draw: draw(p))
+
+
+def _cheeks(p: QPainter):
+    if _LOOK == "soft":  # má hồng tan dần ra mép
+        for cx in (180, 420):
+            g = QRadialGradient(QPointF(cx, 347), 42)
+            g.setColorAt(0, QColor(255, 105, 140, 150))
+            g.setColorAt(1, QColor(255, 105, 140, 0))
+            _ellipse(p, cx - 42, 347 - 42, 84, 84, QBrush(g), outline=None)
+        return
+    for x0 in (150, 390):
+        _ellipse(p, x0, 330, 60, 34, QColor(255, 105, 140, 90), outline=None)
 
 
 def _draw_head(p: QPainter, s: CharacterSpec):
     c = QColor(s.color)
-    _ellipse(p, 100, 120, 400, 360, c)
+    if s.kind == "slime":  # thân và đầu là một khối, chỉ vẽ má hồng
+        _cheeks(p)
+        return
+    _ellipse(p, 100, 120, 400, 360, _fill(s), c.darker(140 if _LOOK != "classic" else 170))
     if s.kind == "cho":  # tai cụp phủ hai bên đầu
         ear = QColor(s.color).darker(135)
         _ellipse(p, 60, 160, 115, 240, ear)
@@ -173,29 +473,115 @@ def _draw_head(p: QPainter, s: CharacterSpec):
     elif s.kind == "nguoi":
         _style(p, None, QColor(s.color).darker(150), 5)
         p.drawArc(QRectF(288, 330, 24, 24), 200 * 16, 140 * 16)
-    # má hồng
-    for x0 in (150, 390):
-        _ellipse(p, x0, 330, 60, 34, QColor(255, 105, 140, 90), outline=None)
+    _cheeks(p)
 
 
-def _draw_eyes(p: QPainter, s: CharacterSpec):
+def _draw_eyes(p: QPainter, s: CharacterSpec, mood: str | None = None, look: int = 0):
+    """`look`: -1 liếc sang trái, 1 liếc sang phải (chỉ với mặt bình thường)."""
+    _draw_eyes_only(p, s, mood, look)
+    if "mi_cong" in accessory_items(s) and mood != "vui":  # ba sợi mi cong ở đuôi mắt
+        rx, ry = _eye_box(s, mood)
+        _style(p, None, "#2B2B2B", 6)
+        for cx, sx in ((EYE_L, -1), (EYE_R, 1)):
+            for k, (ax, ay) in enumerate(((0.55, -0.85), (0.8, -0.6), (0.95, -0.3))):
+                x0, y0 = cx + sx * rx * ax, EYE_Y + ry * ay
+                path = QPainterPath(QPointF(x0, y0))
+                path.quadTo(QPointF(x0 + sx * 14, y0 - 6), QPointF(x0 + sx * (20 + 3 * k), y0 - 16 + 4 * k))
+                p.drawPath(path)
+
+
+def _draw_eyes_only(p: QPainter, s: CharacterSpec, mood: str | None = None, look: int = 0):
+    if mood == "vui":  # mắt cười cong
+        for cx in (EYE_L, EYE_R):
+            _style(p, None, "#2B2B2B", 9)
+            p.drawArc(QRectF(cx - 32, EYE_Y - 15, 64, 50), 20 * 16, 140 * 16)
+        return
+    if mood == "ngac":  # mắt mở to, con ngươi nhỏ
+        for cx in (EYE_L, EYE_R):
+            _ellipse(p, cx - 44, EYE_Y - 50, 88, 100, "#FFFFFF", "#2B2B2B", 5)
+            _ellipse(p, cx - 9, EYE_Y - 10, 18, 20, "#1E1E1E", outline=None)
+        return
+    if mood == "buon":  # mắt nhỏ, nhìn xuống
+        for cx in (EYE_L, EYE_R):
+            _ellipse(p, cx - 30, EYE_Y - 30, 60, 70, "#FFFFFF", "#2B2B2B", 5)
+            _ellipse(p, cx - 15, EYE_Y - 2, 30, 34, "#1E1E1E", outline=None)
+            _ellipse(p, cx - 7, EYE_Y + 4, 10, 10, "#FFFFFF", outline=None)
+        return
     for cx in (EYE_L, EYE_R):
-        if s.eyes == "cham":
-            _ellipse(p, cx - 16, EYE_Y - 22, 32, 44, "#1E1E1E", outline=None)
-            _ellipse(p, cx - 6, EYE_Y - 14, 10, 10, "#FFFFFF", outline=None)
+        if s.eyes == "cham":  # mắt chấm: cả con mắt dịch theo hướng nhìn
+            d = look * 8
+            _ellipse(p, cx - 16 + d, EYE_Y - 22, 32, 44, "#1E1E1E", outline=None)
+            _ellipse(p, cx - 6 + d, EYE_Y - 14, 10, 10, "#FFFFFF", outline=None)
         elif s.eyes == "long_lanh":
+            d = look * 12
             _ellipse(p, cx - 42, EYE_Y - 48, 84, 96, "#FFFFFF", "#2B2B2B", 5)
-            _ellipse(p, cx - 28, EYE_Y - 26, 56, 64, "#3E2723", outline=None)
-            _ellipse(p, cx - 16, EYE_Y - 18, 18, 18, "#FFFFFF", outline=None)
-            _ellipse(p, cx + 6, EYE_Y + 14, 9, 9, "#FFFFFF", outline=None)
+            _ellipse(p, cx - 28 + d, EYE_Y - 26, 56, 64, _iris(cx + d, EYE_Y + 6, 34, "#6D4C41"), outline=None)
+            _ellipse(p, cx - 16 + d, EYE_Y - 18, 18, 18, "#FFFFFF", outline=None)
+            _ellipse(p, cx + 6 + d, EYE_Y + 14, 9, 9, "#FFFFFF", outline=None)
         else:
+            d = look * 14
             _ellipse(p, cx - 35, EYE_Y - 40, 70, 80, "#FFFFFF", "#2B2B2B", 5)
-            _ellipse(p, cx - 18, EYE_Y - 14, 36, 40, "#1E1E1E", outline=None)
-            _ellipse(p, cx - 9, EYE_Y - 8, 12, 12, "#FFFFFF", outline=None)
+            _ellipse(p, cx - 18 + d, EYE_Y - 14, 36, 40, _iris(cx + d, EYE_Y + 6, 22, "#4E342E"), outline=None)
+            _ellipse(p, cx - 9 + d, EYE_Y - 8, 12, 12, "#FFFFFF", outline=None)
 
 
-def _eye_box(s: CharacterSpec) -> tuple[float, float]:
+def _iris(cx: float, cy: float, r: float, color: str):
+    """Tròng mắt: màu phẳng ở nét cổ điển, dải màu nâu sang đen (sâu hơn) ở nét "soft"."""
+    if _LOOK != "soft":
+        return "#3E2723" if color == "#6D4C41" else "#1E1E1E"
+    g = QRadialGradient(QPointF(cx, cy + r * 0.4), r * 1.2)
+    g.setColorAt(0, QColor(color).lighter(140))
+    g.setColorAt(0.55, QColor(color))
+    g.setColorAt(1, QColor("#141414"))
+    return QBrush(g)
+
+
+def _eye_box(s: CharacterSpec, mood: str | None = None) -> tuple[float, float]:
+    if mood == "ngac":
+        return 48, 54
+    if mood == "buon":
+        return 34, 44
     return {"cham": (20, 26), "long_lanh": (46, 52)}.get(s.eyes, (39, 44))
+
+
+def _draw_mood_marks(p: QPainter, s: CharacterSpec, mood: str | None):
+    """Lông mày và dấu hiệu đi kèm biểu cảm: má đỏ, giọt nước mắt, dấu giận, tia ngạc nhiên."""
+    if mood is None:
+        return
+    _style(p, None, "#2B2B2B", 11)
+    for cx, sx in ((EYE_L, -1), (EYE_R, 1)):
+        if mood == "buon":  # đầu trong nhướng lên
+            p.drawLine(QPointF(cx - sx * 35, EYE_Y - 85), QPointF(cx + sx * 40, EYE_Y - 62))
+        elif mood == "gian":  # chau mày hình chữ V
+            p.drawLine(QPointF(cx - sx * 35, EYE_Y - 50), QPointF(cx + sx * 40, EYE_Y - 82))
+        elif mood == "ngac":
+            p.drawArc(QRectF(cx - 40, EYE_Y - 110, 80, 40), 30 * 16, 120 * 16)
+    if mood == "gian":  # mi trên sụp: phủ nửa trên của mắt
+        rx, ry = _eye_box(s)
+        for cx in (EYE_L, EYE_R):
+            _ellipse(p, cx - rx - 3, EYE_Y - ry - 6, rx * 2 + 6, ry * 0.9, _face_color(s, face_offset(s)),
+                     outline=None)
+    if mood in ("vui", "gian"):
+        blush = QColor(255, 80, 120, 140) if mood == "vui" else QColor(230, 40, 40, 120)
+        for x0 in (140, 385):
+            _ellipse(p, x0, 325, 75, 42, blush, outline=None)
+    if mood == "buon":
+        _style(p, QColor("#64B5F6"), QColor("#1E88E5"), 4)
+        t = QPainterPath(QPointF(EYE_R + 20, EYE_Y + 40))
+        t.quadTo(QPointF(EYE_R + 42, EYE_Y + 80), QPointF(EYE_R + 20, EYE_Y + 88))
+        t.quadTo(QPointF(EYE_R - 2, EYE_Y + 80), QPointF(EYE_R + 20, EYE_Y + 40))
+        p.drawPath(t)
+    elif mood == "gian":  # dấu giận kiểu truyện tranh
+        _style(p, None, "#E53935", 9)
+        cx0, cy0 = 470, 140
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p.drawLine(QPointF(cx0 + sx * 25, cy0 + sy * 8), QPointF(cx0 + sx * 8, cy0 + sy * 8))
+                p.drawLine(QPointF(cx0 + sx * 8, cy0 + sy * 8), QPointF(cx0 + sx * 8, cy0 + sy * 25))
+    elif mood == "ngac":
+        _style(p, None, "#FFB300", 10)
+        for a, b in (((480, 100), (510, 50)), ((505, 140), (560, 120)), ((450, 80), (455, 25))):
+            p.drawLine(QPointF(*a), QPointF(*b))
 
 
 def _draw_glasses(p: QPainter):
@@ -205,60 +591,322 @@ def _draw_glasses(p: QPainter):
     p.drawLine(QPointF(EYE_L + 56, EYE_Y - 8), QPointF(EYE_R - 56, EYE_Y - 8))
 
 
+def _draw_accessory_back(p: QPainter, s: CharacterSpec):
+    """Phần nằm sau thân: tóc dài, áo choàng, hai u mắt ếch (thân vẽ đè lên nửa dưới)."""
+    items = accessory_items(s)
+    dy = face_offset(s)
+    if "ao_choang" in items:
+        red = QColor("#C62828")
+        path = QPainterPath(QPointF(130, 330 + dy))
+        path.cubicTo(QPointF(40, 480 + dy), QPointF(10, 640 + dy), QPointF(0, 700 + dy))
+        path.lineTo(QPointF(600, 700 + dy))
+        path.cubicTo(QPointF(590, 640 + dy), QPointF(560, 480 + dy), QPointF(470, 330 + dy))
+        path.closeSubpath()
+        _style(p, _shade(red, 330 + dy, 700 + dy), red.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(path)
+    if "toc_dai" in items:
+        hair = QColor(s.hair)
+        path = QPainterPath(QPointF(300, 110 + dy))
+        path.cubicTo(QPointF(80, 100 + dy), QPointF(60, 400 + dy), QPointF(40, 560 + dy))
+        path.cubicTo(QPointF(90, 600 + dy), QPointF(140, 560 + dy), QPointF(150, 520 + dy))
+        path.lineTo(QPointF(450, 520 + dy))
+        path.cubicTo(QPointF(460, 560 + dy), QPointF(510, 600 + dy), QPointF(560, 560 + dy))
+        path.cubicTo(QPointF(540, 400 + dy), QPointF(520, 100 + dy), QPointF(300, 110 + dy))
+        _style(p, _shade(hair, 110 + dy, 600 + dy), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(path)
+    if "toc_xoan" in items:  # tóc dài gợn sóng sau lưng, đuôi tóc xoăn lọn
+        hair = QColor(s.hair)
+        path = QPainterPath(QPointF(300, 95 + dy))
+        path.cubicTo(QPointF(120, 90 + dy), QPointF(70, 250 + dy), QPointF(80, 380 + dy))
+        path.cubicTo(QPointF(90, 470 + dy), QPointF(40, 520 + dy), QPointF(55, 600 + dy))
+        path.cubicTo(QPointF(65, 660 + dy), QPointF(120, 690 + dy), QPointF(150, 650 + dy))
+        path.cubicTo(QPointF(170, 690 + dy), QPointF(230, 680 + dy), QPointF(230, 640 + dy))
+        path.lineTo(QPointF(370, 640 + dy))
+        path.cubicTo(QPointF(370, 680 + dy), QPointF(430, 690 + dy), QPointF(450, 650 + dy))
+        path.cubicTo(QPointF(480, 690 + dy), QPointF(535, 660 + dy), QPointF(545, 600 + dy))
+        path.cubicTo(QPointF(560, 520 + dy), QPointF(510, 470 + dy), QPointF(520, 380 + dy))
+        path.cubicTo(QPointF(530, 250 + dy), QPointF(480, 90 + dy), QPointF(300, 95 + dy))
+        _style(p, _shade(hair, 95 + dy, 690 + dy), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(path)
+    if "toc_bui" in items:  # hai búi tóc tròn trên đỉnh đầu
+        hair = QColor(s.hair)
+        for cx in (150, 450):
+            b = _soft_brush(hair, cx, 115 + dy, 85) if _LOOK == "soft" else hair
+            _ellipse(p, cx - 72, 45 + dy, 144, 140, b, hair.darker(140))
+            _style(p, None, QColor(hair).darker(125), 5)
+            p.drawArc(QRectF(cx - 45, 75 + dy, 90, 80), 30 * 16, 120 * 16)
+    if "mat_ech" in items:
+        c = QColor(s.color)
+        for x0 in (95, 365):
+            dome = _soft_brush(c, x0 + 60, 140 + dy, 90) if _LOOK == "soft" else c
+            _ellipse(p, x0, 85 + dy, 140, 130, dome, c.darker(140 if _LOOK != "classic" else 150), 8)
+            _ellipse(p, x0 + 28, 107 + dy, 84, 76, QColor("#FFFFFF"))
+            _ellipse(p, x0 + 52, 127 + dy, 38, 40, QColor("#2B2B2B"), outline=None)
+            _ellipse(p, x0 + 60, 133 + dy, 12, 12, QColor("#FFFFFF"), outline=None)
+
+
+def _shade(color, y0: float, y1: float):
+    """Màu món đồ: nét "soft" tô dải sáng ở trên, tối dần xuống dưới; nét khác giữ màu phẳng."""
+    c = QColor(color)
+    if _LOOK != "soft":
+        return c
+    g = QLinearGradient(QPointF(0, y0), QPointF(0, y1))
+    g.setColorAt(0, c.lighter(125))
+    g.setColorAt(1, c.darker(118))
+    return QBrush(g)
+
+
+def _gold(y0: float, y1: float):
+    if _LOOK != "soft":
+        return QColor("#FFC93C")
+    g = QLinearGradient(QPointF(0, y0), QPointF(0, y1))
+    g.setColorAt(0, QColor("#FFF1A8"))
+    g.setColorAt(0.5, QColor("#FFC93C"))
+    g.setColorAt(1, QColor("#E09A1A"))
+    return QBrush(g)
+
+
+def _crown(p: QPainter, cx: float, base: float, k: float, gems: tuple[str, str, str]):
+    """Vương miện bo tròn: ba đỉnh có hạt tròn, đáy cong, đá quý có chấm sáng."""
+    w, h = 190 * k, 95 * k
+    path = QPainterPath(QPointF(cx - w / 2, base))
+    path.lineTo(cx - w / 2 - 6 * k, base - h * 0.8)
+    path.quadTo(QPointF(cx - w * 0.3, base - h * 0.25), QPointF(cx - w * 0.22, base - h * 0.35))
+    path.lineTo(cx, base - h)
+    path.lineTo(cx + w * 0.22, base - h * 0.35)
+    path.quadTo(QPointF(cx + w * 0.3, base - h * 0.25), QPointF(cx + w / 2 + 6 * k, base - h * 0.8))
+    path.lineTo(cx + w / 2, base)
+    path.quadTo(QPointF(cx, base + 14 * k), QPointF(cx - w / 2, base))
+    _style(p, _gold(base - h, base), QColor("#B9770E"), 6)
+    p.drawPath(path)
+    for x0, y0 in ((cx - w / 2 - 6 * k, base - h * 0.8), (cx, base - h), (cx + w / 2 + 6 * k, base - h * 0.8)):
+        _ellipse(p, x0 - 11 * k, y0 - 11 * k, 22 * k, 22 * k, _gold(y0 - 11 * k, y0 + 11 * k), QColor("#B9770E"), 5)
+    for (x0, col) in zip((cx - w * 0.28, cx, cx + w * 0.28), gems):
+        r = (15 if x0 == cx else 11) * k
+        _ellipse(p, x0 - r, base - 30 * k - r, 2 * r, 2 * r, col, QColor(col).darker(140), 4)
+        _ellipse(p, x0 - r * 0.45, base - 30 * k - r * 0.6, r * 0.6, r * 0.6, QColor(255, 255, 255, 200),
+                 outline=None)
+
+
 def _draw_accessory(p: QPainter, s: CharacterSpec):
-    if s.accessory == "no":
+    for item in accessory_items(s):
+        _draw_item(p, s, item)
+
+
+def _draw_item(p: QPainter, s: CharacterSpec, item: str):
+    if item == "no":
         red = QColor("#E84A5F")
-        _poly(p, [(395, 140), (340, 105), (340, 175)], red)
-        _poly(p, [(395, 140), (450, 105), (450, 175)], red)
-        _ellipse(p, 378, 123, 34, 34, red)
-    elif s.accessory == "kinh":
+        bow = _shade(red, 105, 175)
+        _poly(p, [(395, 140), (340, 105), (340, 175)], bow, red.darker(150))
+        _poly(p, [(395, 140), (450, 105), (450, 175)], bow, red.darker(150))
+        _ellipse(p, 378, 123, 34, 34, bow, red.darker(150))
+    elif item == "kinh":
         _draw_glasses(p)
-    elif s.accessory == "mu":
+    elif item == "mu":
         hat = QColor("#2E3A59")
-        _style(p, hat)
+        _style(p, _shade(hat, 30, 165), hat.darker(150))
         p.drawRoundedRect(QRectF(200, 30, 200, 120), 30, 30)
         p.drawRoundedRect(QRectF(140, 130, 320, 34), 17, 17)
         _style(p, QColor("#E84A5F"), outline=None)
         p.drawRect(QRectF(204, 108, 192, 20))
-    elif s.accessory == "khan":
+    elif item == "vuong_mien" and _LOOK != "classic":
+        _crown(p, 300, 150, 1.0, ("#E84A5F", "#42A5F5", "#E84A5F"))
+    elif item == "vuong_mien_nho" and _LOOK != "classic":
+        p.save()
+        p.translate(300, 150)
+        p.rotate(-12)
+        _crown(p, 0, 0, 0.72, ("#81D4FA", "#F06292", "#81D4FA"))
+        p.restore()
+    elif item == "vuong_mien":
+        gold = QColor("#FFC93C")
+        _poly(p, [(205, 150), (215, 60), (255, 110), (300, 45), (345, 110), (385, 60), (395, 150)], gold)
+        for x0, col in ((240, "#E84A5F"), (288, "#42A5F5"), (336, "#E84A5F")):
+            _ellipse(p, x0, 115, 24, 24, col, outline=None)
+    elif item == "tai_nghe":
+        band = QColor("#37474F")
+        _style(p, None, band, 22)
+        p.drawArc(QRectF(95, 90, 410, 380), 15 * 16, 150 * 16)
+        for x0 in (70, 470):
+            _style(p, _shade("#E84A5F", 230, 350), band, 7)
+            p.drawRoundedRect(QRectF(x0, 230, 60, 120), 24, 24)
+    elif item == "mam_la":
+        _style(p, None, "#5D4037", 9)
+        p.drawLine(QPointF(300, 130), QPointF(300, 70))
+        leaf = QColor("#66BB6A")
+        for sx in (-1, 1):
+            path = QPainterPath(QPointF(300, 80))
+            path.cubicTo(QPointF(300 + sx * 30, 30), QPointF(300 + sx * 90, 40), QPointF(300 + sx * 95, 60))
+            path.cubicTo(QPointF(300 + sx * 80, 95), QPointF(300 + sx * 30, 100), QPointF(300, 80))
+            _style(p, _shade(leaf, 30, 100), leaf.darker(150))
+            p.drawPath(path)
+    elif item == "no_co":
+        red = QColor("#E84A5F")
+        bow = _shade(red, 450, 510)
+        _poly(p, [(300, 480), (240, 450), (240, 510)], bow, red.darker(150))
+        _poly(p, [(300, 480), (360, 450), (360, 510)], bow, red.darker(150))
+        _ellipse(p, 284, 464, 32, 32, bow, red.darker(150))
+    elif item == "vuong_mien_nho":  # vương miện nhỏ cài lệch, đá hồng
+        gold = QColor("#FFD54F")
+        p.save()
+        p.translate(300, 120)
+        p.rotate(-12)
+        _poly(p, [(-75, 30), (-68, -25), (-38, 5), (0, -45), (38, 5), (68, -25), (75, 30)], gold)
+        _ellipse(p, -14, -8, 28, 28, "#F06292", outline=None)
+        for x0 in (-56, 40):
+            _ellipse(p, x0, 2, 16, 16, "#81D4FA", outline=None)
+        p.restore()
+    elif item == "toc_dai":  # mái tóc phía trước
+        hair = QColor(s.hair)
+        path = QPainterPath(QPointF(120, 250))
+        path.cubicTo(QPointF(130, 120), QPointF(220, 105), QPointF(300, 110))
+        path.cubicTo(QPointF(380, 105), QPointF(470, 120), QPointF(480, 250))
+        path.cubicTo(QPointF(430, 190), QPointF(360, 170), QPointF(300, 185))
+        path.cubicTo(QPointF(240, 170), QPointF(170, 190), QPointF(120, 250))
+        _style(p, _shade(hair, 105, 250), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(path)
+    elif item == "mu_phu_thuy":
+        hat = QColor("#4A2C6F")
+        if _LOOK == "soft":  # chóp mũ hơi cong, gập nhẹ ở đỉnh
+            cone = QPainterPath(QPointF(190, 140))
+            cone.cubicTo(QPointF(250, 60), QPointF(290, -40), QPointF(345, -110))
+            cone.quadTo(QPointF(350, -60), QPointF(380, -40))
+            cone.cubicTo(QPointF(390, 20), QPointF(405, 90), QPointF(420, 140))
+            cone.closeSubpath()
+            _style(p, _shade(hat, -110, 140), hat.darker(150))
+            p.drawPath(cone)
+        else:
+            _poly(p, [(190, 140), (330, -120), (420, 140)], hat)
+        _style(p, _shade(hat, 115, 175), hat.darker(150))
+        p.drawEllipse(QRectF(110, 115, 380, 60))
+        _style(p, _gold(110, 132), outline=None)
+        p.drawRect(QRectF(205, 110, 200, 22))
+    elif item == "ao_choang":  # cổ áo lông trắng
+        _style(p, QColor("#FFFFFF"), QColor("#9E9E9E"), 6)
+        p.drawRoundedRect(QRectF(130, 470, 340, 50), 25, 25)
+        for x0 in (170, 240, 310, 380):
+            _ellipse(p, x0, 488, 12, 14, "#2B2B2B", outline=None)
+        _ellipse(p, 285, 515, 30, 30, "#FFC93C")
+    elif item == "rau":  # bộ râu trắng dưới miệng
+        beard = QColor("#F5F5F5")
+        path = QPainterPath(QPointF(190, 420))
+        path.cubicTo(QPointF(200, 560), QPointF(260, 600), QPointF(300, 610))
+        path.cubicTo(QPointF(340, 600), QPointF(400, 560), QPointF(410, 420))
+        path.cubicTo(QPointF(360, 450), QPointF(240, 450), QPointF(190, 420))
+        _style(p, beard, QColor("#BDBDBD"), 6)
+        p.drawPath(path)
+    elif item == "toc_xoan":  # mái lệch có lọn rủ hai bên mặt, ánh tóc
+        hair = QColor(s.hair)
+        fringe = QPainterPath(QPointF(105, 300))
+        fringe.cubicTo(QPointF(100, 150), QPointF(200, 92), QPointF(300, 95))
+        fringe.cubicTo(QPointF(410, 92), QPointF(505, 150), QPointF(495, 300))
+        fringe.cubicTo(QPointF(470, 230), QPointF(430, 190), QPointF(380, 175))
+        fringe.cubicTo(QPointF(350, 215), QPointF(300, 225), QPointF(250, 205))
+        fringe.cubicTo(QPointF(220, 230), QPointF(170, 235), QPointF(150, 215))
+        fringe.cubicTo(QPointF(130, 240), QPointF(115, 270), QPointF(105, 300))
+        _style(p, _shade(hair, 92, 300), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(fringe)
+        for sx in (-1, 1):  # lọn tóc rủ trước vai
+            x = lambda v: 300 + sx * (v - 300)  # noqa: E731
+            lock = QPainterPath(QPointF(x(110), 250))
+            lock.cubicTo(QPointF(x(70), 330), QPointF(x(120), 400), QPointF(x(85), 470))
+            lock.cubicTo(QPointF(x(70), 510), QPointF(x(95), 540), QPointF(x(120), 520))
+            lock.cubicTo(QPointF(x(150), 470), QPointF(x(115), 380), QPointF(x(150), 300))
+            lock.closeSubpath()
+            p.drawPath(lock)
+        _style(p, None, QColor(255, 255, 255, 150 if _LOOK == "soft" else 110), 9)
+        p.drawArc(QRectF(170, 120, 260, 120), 40 * 16, 70 * 16)
+    elif item == "toc_bui":  # mái bằng cong và nơ trên hai búi
+        hair = QColor(s.hair)
+        fringe = QPainterPath(QPointF(125, 250))
+        fringe.cubicTo(QPointF(120, 140), QPointF(210, 100), QPointF(300, 102))
+        fringe.cubicTo(QPointF(390, 100), QPointF(480, 140), QPointF(475, 250))
+        for x0 in (420, 360, 300, 240, 180):
+            fringe.quadTo(QPointF(x0 + 30, 195), QPointF(x0, 215))
+        fringe.quadTo(QPointF(150, 200), QPointF(125, 250))
+        _style(p, _shade(hair, 100, 250), hair.darker(140) if _LOOK != "classic" else "auto")
+        p.drawPath(fringe)
+        for cx in (150, 450):
+            red = QColor("#FF6F91")
+            bow = _shade(red, 100, 150)
+            _poly(p, [(cx, 125), (cx - 45, 100), (cx - 45, 152)], bow, red.darker(150), 5)
+            _poly(p, [(cx, 125), (cx + 45, 100), (cx + 45, 152)], bow, red.darker(150), 5)
+            _ellipse(p, cx - 13, 112, 26, 26, bow, red.darker(150), 5)
+    elif item == "khan":
         scarf = QColor("#E84A5F")
-        _style(p, scarf)
+        _style(p, _shade(scarf, 440, 590), scarf.darker(150))
         p.drawRoundedRect(QRectF(185, 440, 230, 52), 26, 26)
         p.drawRoundedRect(QRectF(330, 470, 50, 120), 20, 20)
 
 
-def draw_body(s: CharacterSpec) -> QImage:
+def draw_body(s: CharacterSpec, mood: str | None = None, part: str = "all") -> QImage:
+    """Thân + mặt (không có miệng). `mood`: biểu cảm trong lipsync.EMOTIONS, None = bình thường.
+    `part`: "all" cả hình; "base" thân không tay, không mặt; "face" đầu và mặt (để dựng khung động:
+    thân, rồi tay xoay theo góc, rồi mặt)."""
+    _use(s)
     img, p = _canvas()
-    _draw_ears_back(p, s)
-    _draw_body(p, s)
+    if part in ("all", "base"):
+        _draw_accessory_back(p, s)
+        if s.kind == "slime":
+            _draw_slime(p, s, mood, arms=part == "all")
+        else:
+            _draw_ears_back(p, s)
+            _draw_body(p, s, mood, arms=part == "all")
+    if part == "base":
+        p.end()
+        if _LOOK == "sticker":
+            _sticker_border(img)
+        return img
+    p.translate(0, face_offset(s))
     _draw_head(p, s)
-    _draw_eyes(p, s)
+    _draw_eyes(p, s, mood)
+    _draw_mood_marks(p, s, mood)
     _draw_accessory(p, s)
     p.end()
+    if _LOOK == "sticker" and part == "all":
+        _sticker_border(img)
     return img
 
 
-def draw_blink(s: CharacterSpec) -> QImage:
+def draw_blink(s: CharacterSpec, mood: str | None = None) -> QImage:
     """Mắt nhắm: phủ màu mặt lên mắt rồi vẽ đường cong; vẽ lại kính nếu có."""
+    _use(s)
     img, p = _canvas()
-    rx, ry = _eye_box(s)
+    p.translate(0, face_offset(s))
+    rx, ry = _eye_box(s, mood)
     for cx in (EYE_L, EYE_R):
-        _ellipse(p, cx - rx, EYE_Y - ry, rx * 2, ry * 2, _face_color(s), outline=None)
+        _ellipse(p, cx - rx, EYE_Y - ry, rx * 2, ry * 2, _face_color(s, face_offset(s)), outline=None)
         _style(p, None, "#2B2B2B", 7)
         p.drawArc(QRectF(cx - rx * 0.8, EYE_Y - 20, rx * 1.6, 34), 200 * 16, 140 * 16)
-    if s.accessory == "kinh":
+    if "kinh" in accessory_items(s):
         _draw_glasses(p)
     p.end()
     return img
 
 
-def draw_mouth(shape: str) -> QImage:
+def draw_look(s: CharacterSpec, look: int) -> QImage:
+    """Lớp mắt liếc (look_l.png / look_r.png): phủ màu mặt lên mắt rồi vẽ lại con ngươi lệch
+    sang một bên. Dùng khi nhân vật nghe người khác nói (mặt bình thường)."""
+    _use(s)
+    img, p = _canvas()
+    p.translate(0, face_offset(s))
+    rx, ry = _eye_box(s)
+    for cx in (EYE_L, EYE_R):
+        _ellipse(p, cx - rx - 2, EYE_Y - ry - 2, rx * 2 + 4, ry * 2 + 4, _face_color(s, face_offset(s)),
+                 outline=None)
+    _draw_eyes(p, s, None, look)
+    if "kinh" in accessory_items(s):
+        _draw_glasses(p)
+    p.end()
+    return img
+
+
+def draw_mouth(shape: str, dy: float = 0) -> QImage:
     """Khẩu hình theo chuẩn Rhubarb: X nghỉ, A mím, B hé răng, C mở vừa, D mở to, E tròn,
     F chu môi, G răng chạm môi, H lưỡi."""
     if shape not in SHAPES:  # kiểm tra trước khi mở QPainter: QPainter bỏ dở sẽ làm sập Qt
         raise ValueError(f"Khẩu hình không hợp lệ: {shape}")
     img, p = _canvas()
-    x, y = MOUTH.x(), MOUTH.y()
+    x, y = MOUTH.x(), MOUTH.y() + dy
     teeth = QColor("#FFFFFF")
     if shape == "X":
         _style(p, None, LINE, 7)
@@ -295,27 +943,96 @@ def draw_mouth(shape: str) -> QImage:
     return img
 
 
-def layers(s: CharacterSpec) -> dict[str, QImage]:
-    """Đủ bộ lớp cho lipsync.Character: body, blink, mouth_X..H."""
-    if s.kind == HAND_DRAWN:
-        from . import notionists as nt
-        return nt.layers({**nt.default_parts(), **s.parts}, (s.color, s.hair, s.accent))
-    return {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m) for m in SHAPES}}
-
-
-def compose(layer_set: dict[str, QImage], mouth: str = "X", blink: bool = False) -> QImage:
-    img = layer_set["body"].copy()
-    p = QPainter(img)
-    p.drawImage(0, 0, layer_set[f"mouth_{mouth}"])
-    if blink:
-        p.drawImage(0, 0, layer_set["blink"])
+def draw_rest_mouth(mood: str, dy: float = 0) -> QImage:
+    """Miệng lúc không nói của từng biểu cảm (mouth_X_<bc>.png)."""
+    img, p = _canvas()
+    x, y = MOUTH.x(), MOUTH.y() + dy
+    if mood == "vui":  # cười tươi
+        _style(p, MOUTH_DARK, LINE, 5)
+        path = QPainterPath(QPointF(x - 50, y - 12))
+        path.quadTo(QPointF(x, y - 2), QPointF(x + 50, y - 12))
+        path.quadTo(QPointF(x, y + 75), QPointF(x - 50, y - 12))
+        p.drawPath(path)
+        _ellipse(p, x - 20, y + 18, 40, 20, TONGUE, outline=None)
+    elif mood == "buon":  # mếu
+        _style(p, None, LINE, 8)
+        path = QPainterPath(QPointF(x - 35, y + 15))
+        path.quadTo(QPointF(x, y - 15), QPointF(x + 35, y + 15))
+        p.drawPath(path)
+    elif mood == "gian":  # nghiến răng
+        _style(p, MOUTH_DARK, LINE, 5)
+        p.drawRoundedRect(QRectF(x - 38, y - 14, 76, 30), 10, 10)
+        _style(p, QColor("#FFFFFF"), outline=None)
+        p.drawRect(QRectF(x - 33, y - 10, 66, 10))
+        p.drawRect(QRectF(x - 33, y + 5, 66, 8))
+    elif mood == "ngac":  # há miệng chữ O
+        _ellipse(p, x - 26, y - 22, 52, 62, MOUTH_DARK, LINE, 5)
+    else:
+        p.end()
+        raise ValueError(f"Biểu cảm không hợp lệ: {mood}")
     p.end()
     return img
 
 
-def preview(s: CharacterSpec, mouth: str = "X", blink: bool = False) -> QImage:
+def layers(s: CharacterSpec) -> dict[str, QImage]:
+    """Đủ bộ lớp cho lipsync.Character: body, blink, mouth_X..H và lớp của từng biểu cảm."""
+    if s.kind == HAND_DRAWN:
+        from . import notionists as nt
+        return nt.layers({**nt.default_parts(), **s.parts}, (s.color, s.hair, s.accent))
+    dy = face_offset(s)
+    out = {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m, dy) for m in SHAPES},
+           "look_l": draw_look(s, -1), "look_r": draw_look(s, 1)}
+    out.update(rig_layers(s))
+    for mood in EMOTIONS:
+        out[f"body_{mood}"] = draw_body(s, mood)
+        if mood != "vui":  # mắt cười đã híp, không cần chớp
+            out[f"blink_{mood}"] = draw_blink(s, mood)
+        out[f"mouth_X_{mood}"] = draw_rest_mouth(mood, dy)
+    return out
+
+
+def draw_arm(s: CharacterSpec, side: int) -> QImage:
+    """Một tay (0 trái, 1 phải) ở tư thế buông, để khung động xoay quanh vai."""
+    _use(s)
+    img, p = _canvas()
+    _arm_specs(s)[side][1](p)
+    p.end()
+    if _LOOK == "sticker":
+        _sticker_border(img, 8)
+    return img
+
+
+def rig_layers(s: CharacterSpec) -> dict[str, QImage]:
+    """Lớp tách rời cho khung động (lipsync.Rig): thân không tay, hai tay, mặt từng biểu cảm."""
+    out = {"rig_base": draw_body(s, None, "base"), "rig_face": draw_body(s, None, "face"),
+           "arm_l": draw_arm(s, 0), "arm_r": draw_arm(s, 1)}
+    for mood in EMOTIONS:
+        out[f"rig_face_{mood}"] = draw_body(s, mood, "face")
+    return out
+
+
+def rig_config(s: CharacterSpec) -> dict:
+    """Vai của hai tay và góc tay theo biểu cảm, ghi vào nhanvat.json (khoá "rig")."""
+    return {"arms": [list(pivot) for pivot, _draw in _arm_specs(s)],
+            "poses": {k: list(v) for k, v in POSES.items() if k is not None}}
+
+
+def compose(layer_set: dict[str, QImage], mouth: str = "X", blink: bool = False,
+            mood: str | None = None) -> QImage:
+    """Ghép lớp như lipsync khi dựng video: biểu cảm thiếu lớp nào thì dùng lớp thường."""
+    sfx = f"_{mood}" if mood and f"body_{mood}" in layer_set else ""
+    img = layer_set[f"body{sfx}"].copy()
+    p = QPainter(img)
+    p.drawImage(0, 0, layer_set.get(f"mouth_{mouth}{sfx}", layer_set[f"mouth_{mouth}"]))
+    if blink and (not sfx or f"blink{sfx}" in layer_set):
+        p.drawImage(0, 0, layer_set[f"blink{sfx}"])
+    p.end()
+    return img
+
+
+def preview(s: CharacterSpec, mouth: str = "X", blink: bool = False, mood: str | None = None) -> QImage:
     """Ảnh ghép body + miệng (+ mắt nhắm) để xem trước."""
-    return compose(layers(s), mouth, blink)
+    return compose(layers(s), mouth, blink, mood)
 
 
 # ---------- lưu ----------
@@ -342,6 +1059,8 @@ def make_character(s: CharacterSpec, cast_dir: str | Path, overwrite: bool = Fal
         if not img.save(str(folder / f"{name}.png")):
             raise OSError(f"Không ghi được {folder / name}.png")
     cfg = {"voice": s.voice, "rate": s.rate, "pitch": s.pitch, "tao_boi_app": asdict(s)}
+    if s.kind != HAND_DRAWN:
+        cfg["rig"] = rig_config(s)
     if s.kind == HAND_DRAWN:
         cfg["faces"] = "right"  # bộ Notionists vẽ nghiêng sang phải; app tự lật để quay vào giữa
     (folder / "nhanvat.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")

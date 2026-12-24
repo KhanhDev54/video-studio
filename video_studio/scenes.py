@@ -6,6 +6,8 @@ lấy ảnh tiếp theo chưa dùng trong thư mục, hết ảnh thì dùng l�
 
 Hội thoại: dòng "Tên: lời thoại" do nhân vật cùng tên trong thư mục dàn nhân vật nói (giọng,
 khẩu hình riêng). Dòng không có tên nối tiếp lời của dòng trước; "Kể:" là lời người dẫn chuyện.
+"Tên (biểu cảm): lời" đổi mặt và tư thế nhân vật từ câu đó (vui, buồn, giận, ngạc nhiên; xem
+lipsync.EMOTIONS), giữ đến câu sau của chính nhân vật đó.
 
     [bo_song.png]
     Ngày xửa ngày xưa, bên bờ sông có hai người bạn.
@@ -25,7 +27,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import captions, lipsync, thumbnail, voice
+from . import acting, captions, costume, lipsync, thumbnail, voice
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -37,13 +39,17 @@ LINE_GAP = 0.25  # nghỉ giữa hai câu thoại, giây
 TTS_WORKERS = 4  # số câu tạo giọng cùng lúc (Edge TTS chạy trên mạng, chủ yếu là chờ)
 _IMAGE_TAG = re.compile(r"^\s*\[(.+?)\]\s*$")
 _CHAPTER = re.compile(r"^\s*#\s+(\S.*)$")
-_SPEAKER = re.compile(r"^\s*([^:：]{1,30})\s*[:：]\s*(.*)$")
+_SPEAKER = re.compile(r"^\s*([^:：]{1,40})\s*[:：]\s*(.*)$")
+_MOOD_TAG = re.compile(r"^(.*?)\s*[(（]([^()（）]{1,20})[)）]\s*$")
+CAMERAS = ("fixed", "closeup")  # máy quay: cố định / cận người đang nói
+BUBBLE_MAX_WORDS = 4  # câu ngắn (≤ số từ này) trong cảnh quay cận hiện thành bong bóng lời
 
 
 @dataclass(frozen=True)
 class Line:
     speaker: str | None  # khoá nhân vật (viết thường) hoặc None = người dẫn chuyện
     text: str
+    mood: str | None = None  # biểu cảm (khoá trong lipsync.EMOTIONS), None = bình thường
 
 
 @dataclass(frozen=True)
@@ -51,6 +57,7 @@ class Scene:
     lines: tuple[Line, ...]
     image: Path
     chapter: str | None = None  # dòng "# Tên chương" ở đầu cảnh: mở một chương YouTube
+    greeting: bool = False  # cảnh linh vật chào (add_mascot_scenes): quay cận linh vật giữa khung
 
     @property
     def text(self) -> str:
@@ -59,6 +66,32 @@ class Scene:
     @property
     def speakers(self) -> list[str]:
         return list(dict.fromkeys(l.speaker for l in self.lines if l.speaker))
+
+
+def add_mascot_scenes(scenes: list[Scene], mascot: str, intro: str, outro: str,
+                      cast: dict, has_narrator: bool) -> list[Scene]:
+    """Thêm cảnh linh vật chào ở đầu (`intro`) và cuối video (`outro`): linh vật vui vẻ vẫy tay
+    nói câu đó, trên ảnh của cảnh đầu/cuối. `mascot`: tên nhân vật trong dàn (trống = nhân vật đầu
+    tiên trong thư mục, hoặc nhân vật duy nhất)."""
+    intro, outro = " ".join(intro.split()), " ".join(outro.split())
+    if not (intro or outro) or not scenes:
+        return scenes
+    if has_narrator:
+        key = None
+    elif cast:
+        lookup = _speaker_lookup(set(cast))
+        found, key = _find_speaker(lookup, mascot) if mascot.strip() else (True, next(iter(cast)))
+        if not found or key is None:
+            raise ValueError(f"Không có nhân vật “{mascot}” trong dàn nhân vật để làm linh vật chào "
+                             f"({', '.join(m.name for m in cast.values())})")
+    else:
+        raise ValueError("Màn chào của linh vật cần chọn nhân vật ở ô “Nhân vật nói”")
+    out = list(scenes)
+    if intro:
+        out.insert(0, Scene((Line(key, intro, "vui"),), scenes[0].image, greeting=True))
+    if outro:
+        out.append(Scene((Line(key, outro, "vui"),), scenes[-1].image, greeting=True))
+    return out
 
 
 def find_images(folder: str | Path) -> list[Path]:
@@ -103,25 +136,57 @@ def _find_speaker(lookup: dict[str, str | None], raw: str) -> tuple[bool, str | 
     return False, None
 
 
-def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
+def _split_mood(raw: str) -> tuple[str, str | None]:
+    """"Mèo (ngạc nhiên)" -> ("Mèo", "ngạc nhiên"); không có ngoặc -> (raw, None)."""
+    m = _MOOD_TAG.match(raw)
+    return (m.group(1).strip(), m.group(2).strip()) if m and m.group(1).strip() else (raw, None)
+
+
+def _match_speaker(lookup: dict[str, str | None], raw: str) -> tuple[bool, str | None, str | None, str | None]:
+    """(khớp, khoá nhân vật, biểu cảm, chữ trong ngoặc nếu không phải biểu cảm hợp lệ).
+    Tên có ngoặc mà khớp nguyên văn một nhân vật (vd. thư mục "Mèo (con)") thì ưu tiên tên đó."""
+    found, key = _find_speaker(lookup, raw)
+    if found:
+        return True, key, None, None
+    name, tag = _split_mood(raw)
+    if tag is None:
+        return False, None, None, None
+    found, key = _find_speaker(lookup, name)
+    if not found:
+        return False, None, None, None
+    try:
+        return True, key, lipsync.emotion_key(tag), None
+    except ValueError:
+        return True, key, None, tag
+
+
+def _parse_lines(raw: list[str], speakers: set[str], auto_mood: bool = False) -> tuple[Line, ...]:
+    """`auto_mood`: câu không ghi biểu cảm thì đoán từ lời (lipsync.guess_emotion); ghi
+    "(bình thường)" để giữ mặt thường cho câu đó."""
     lines: list[Line] = []
+    tagged: list[bool] = []
     lookup = _speaker_lookup(speakers)
     for row in (r.strip() for r in raw):
         if not row:
             continue
         m = _SPEAKER.match(row)
-        found, key = _find_speaker(lookup, m.group(1)) if m else (False, None)
+        found, key, mood, _bad = _match_speaker(lookup, m.group(1)) if m else (False, None, None, None)
         if found:
-            lines.append(Line(key, m.group(2).strip()))
+            lines.append(Line(key, m.group(2).strip(), mood))
+            tagged.append(_split_mood(m.group(1))[1] is not None and _bad is None)
         elif lines:  # dòng nối tiếp lời của người đang nói
-            lines[-1] = Line(lines[-1].speaker, f"{lines[-1].text} {row}".strip())
+            lines[-1] = Line(lines[-1].speaker, f"{lines[-1].text} {row}".strip(), lines[-1].mood)
         else:
             lines.append(Line(None, row))
+            tagged.append(False)
+    if auto_mood:
+        lines = [l if tag or l.mood else Line(l.speaker, l.text, lipsync.guess_emotion(l.text))
+                 for l, tag in zip(lines, tagged)]
     return tuple(l for l in lines if l.text)
 
 
-def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | frozenset = frozenset()
-                 ) -> list[Scene]:
+def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | frozenset = frozenset(),
+                 auto_mood: bool = False) -> list[Scene]:
     """`speakers`: tên nhân vật (viết thường) được nhận là người nói trong dòng "Tên: lời"."""
     script = unicodedata.normalize("NFC", script.replace("\r\n", "\n"))
     blocks = [b.strip() for b in re.split(r"\n\s*\n", script) if b.strip()]
@@ -156,15 +221,14 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             image = scenes[-1].image
         else:
             raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] ở dòng đầu hoặc chọn thư mục ảnh.")
-        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}), image, chapter))
+        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}, auto_mood),
+                            image, chapter))
     return scenes
 
 
 def script_warnings(script: str, cast_names: list[str]) -> list[str]:
     """Dòng trông như "Tên: lời" nhưng tên không khớp nhân vật nào trong dàn (thường do gõ sai).
     Không chặn việc dựng: dòng đó vẫn được đọc nguyên văn như lời nối tiếp."""
-    if not cast_names:
-        return []
     lookup = _speaker_lookup({lipsync.speaker_key(n) for n in cast_names})
     script = unicodedata.normalize("NFC", script.replace("\r\n", "\n"))
     blocks = [b for b in re.split(r"\n\s*\n", script) if b.strip()]
@@ -175,8 +239,13 @@ def script_warnings(script: str, cast_names: list[str]) -> list[str]:
             if not m or not m.group(2).strip() or _IMAGE_TAG.match(row):
                 continue
             raw = m.group(1).strip()
-            words = raw.split()
-            if (_find_speaker(lookup, raw)[0] or not 1 <= len(words) <= 3 or not raw[0].isupper()
+            found, _key, _mood, bad = _match_speaker(lookup, raw)
+            if bad is not None:
+                out.append(f"Cảnh {n}: biểu cảm “{bad}” không có, dùng một trong: "
+                           f"{', '.join(lipsync.EMOTIONS.values())}. Câu này giữ mặt bình thường.")
+                continue
+            words = _split_mood(raw)[0].split()
+            if (found or not cast_names or not 1 <= len(words) <= 3 or not raw[0].isupper()
                     or any(c.isdigit() for c in raw)):
                 continue
             out.append(f"Cảnh {n}: “{raw}:” không khớp nhân vật nào ({', '.join(cast_names)}), "
@@ -186,14 +255,21 @@ def script_warnings(script: str, cast_names: list[str]) -> list[str]:
 
 def check_script(settings: RenderSettings) -> list[str]:
     """Cảnh báo về kịch bản trước khi dựng (xem script_warnings). Lỗi thật để render_scenes báo."""
+    costumes, script = costume.split_script(settings.scene.script)
+    out = costume.warnings(costumes) if costumes else []
+    dressed = [c.name for c in costumes]
     folder = Path(settings.scene.character_dir) if settings.scene.character_dir.strip() else None
-    if folder is None or not folder.is_dir() or (folder / "body.png").is_file():
-        return []
-    try:
-        names = [m.name for m in lipsync.load_cast(folder).values()]
-    except (OSError, ValueError):
-        return []
-    return script_warnings(settings.scene.script, names)
+    if not dressed and (folder is None or not folder.is_dir()):
+        return out
+    if not dressed and (folder / "body.png").is_file():  # một người kể: chỉ kiểm tra biểu cảm "Kể (...)"
+        return out + script_warnings(script, [])
+    names = list(dressed)
+    if folder is not None and folder.is_dir() and not (folder / "body.png").is_file():
+        try:
+            names += [m.name for m in lipsync.load_cast(folder).values()]
+        except (OSError, ValueError):
+            return out
+    return out + script_warnings(script, names)
 
 
 def _motion_filter(motion: str, w: int, h: int, fps: int, frames: int, zoom: float) -> str:
@@ -223,19 +299,66 @@ class Actor:
     flip: bool = False
     talk: list[tuple[float, float]] = field(default_factory=list)  # các khoảng nhân vật đang nói
     phase: float = 0.0  # lệch nhịp thở giữa các nhân vật
+    faces: str | None = None  # hướng nhìn trong hình gốc (để lật khi đặt vào ô người nghe)
+    top: float = 0.0  # phần trong suốt phía trên hình (lipsync.content_top), để canh theo đầu
+    moves: list[tuple[float, float, str]] = field(default_factory=list)  # (từ, đến, biểu cảm): động tác
+    cut: bool = False  # hình nửa người (cắt ở đáy): không nhảy lên, chỉ nhún xuống
+    padded: bool = False  # khung có lề và tự co giãn/nghiêng (lipsync.Motion): không thở/nhún bằng vị trí
 
 
-def _actor_y(actor: Actor, height: int, motion: bool) -> str:
+def _between(a: float, b: float) -> str:
+    return f"between(t,{a:.3f},{b:.3f})"
+
+
+def _move_y(actor: Actor, height: int) -> str:
+    """Động tác dọc theo biểu cảm, bắt đầu ở câu có biểu cảm: vui nhảy hai nhịp, ngạc nhiên giật nảy
+    lên, buồn chùng người xuống (giữ đến câu sau). Nhân vật nửa người thì nhún xuống thay vì nhảy."""
+    up = -1 if not actor.cut else 0.6  # nhân vật nửa người: đổi chiều thành nhún xuống
+    terms = []
+    for a, b, mood in actor.moves:
+        if mood == "vui":
+            e = min(b, a + 0.8)
+            terms.append(f"{up * height * 0.06:.1f}*abs(sin(2*PI*(t-{a:.3f})*1.25))*{_between(a, e)}")
+        elif mood == "ngac":
+            e = min(b, a + 0.4)
+            terms.append(f"{up * height * 0.08:.1f}*sin(PI*(t-{a:.3f})/{e - a:.3f})*{_between(a, e)}")
+        elif mood == "buon":
+            terms.append(f"{height * 0.03:.1f}*min(1,(t-{a:.3f})/0.6)*{_between(a, b)}")
+    return "".join(f"+({t})" for t in terms)
+
+
+def _move_x(actor: Actor, height: int) -> str:
+    """Giận: rung người qua lại rồi tắt dần trong nửa giây đầu câu."""
+    terms = []
+    for a, b, mood in actor.moves:
+        if mood == "gian":
+            e = min(b, a + 0.6)
+            terms.append(f"{height * 0.02:.1f}*sin(2*PI*(t-{a:.3f})*9)*(1-(t-{a:.3f})/{e - a:.3f})*{_between(a, e)}")
+    return "".join(f"+({t})" for t in terms)
+
+
+def _actor_y(actor: Actor, height: int, motion: bool, base: str = "H-h") -> str:
     """Vị trí dọc theo thời gian: đứng ở đáy khung, thở nhẹ, nhún đầu khi nói. Chỉ dịch xuống
     (phần dưới lấn ra ngoài khung) để nhân vật nửa người không lộ mép cắt ở đáy."""
     if not motion:
-        return "H-h"
+        return base
+    if actor.padded:  # thở và nhún khi nói đã nằm trong khung hình (co giãn), chỉ còn nhảy/chùng
+        return f"'{base}{_move_y(actor, height)}'"
     breath = max(1.0, height * 0.012)
-    y = f"H-h+{breath:.1f}*(1+sin(2*PI*t/2.6+{actor.phase:.2f}))/2"
+    y = f"{base}+{breath:.1f}*(1+sin(2*PI*t/2.6+{actor.phase:.2f}))/2" + _move_y(actor, height)
     if actor.talk:
         speaking = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in actor.talk)
         y += f"+{max(1.0, height * 0.025):.1f}*abs(sin(2*PI*t*2.2))*min(1,{speaking})"
     return f"'{y}'"
+
+
+def _content_x(x: str, widen: float) -> str:
+    """Vị trí x tính cho hình gốc -> cho khung có lề (rộng gấp `widen`): phần hình nằm đúng chỗ cũ."""
+    if widen == 1:
+        return x
+    inner = x.replace("w", f"(w/{widen:.4f})")
+    pad = (widen - 1) / 2 / widen
+    return f"({inner})-w*{pad:.4f}"
 
 
 def _positions(n: int, side: str, width: int) -> list[str]:
@@ -258,44 +381,130 @@ def _needs_flip(faces: str | None, index: int, count: int, side: str) -> bool:
 
 def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice_path: Path | None,
                   settings: RenderSettings, out: Path, cancel: threading.Event | None,
-                  actors: list[Actor] = ()) -> None:
-    """`actors`: các nhân vật (chuỗi khung từ lipsync.build_frames) phủ lên cảnh theo thứ tự."""
+                  actors: list[Actor] = (), *, offset: float = 0.0, fade_in: bool = True,
+                  fade_out: bool = True, focus: int | None = None, inset: int | None = None) -> None:
+    """`actors`: các nhân vật (chuỗi khung từ lipsync.build_frames) phủ lên cảnh theo thứ tự.
+
+    Một cảnh có thể dựng thành nhiều đoạn quay: `offset` là giây bắt đầu của đoạn trong cảnh
+    (khung nhân vật và lời đọc bắt đầu từ đó), `duration` là độ dài đoạn. `focus`: chỉ số nhân vật
+    được quay cận (to, giữa khung); `inset`: nhân vật hiện trong ô nhỏ góc trên để thấy phản ứng."""
     o, sc = settings.output, settings.scene
     frames = max(1, round(duration * o.fps))
     bg = _motion_filter(motion, o.width, o.height, o.fps, frames, sc.zoom if sc.motion else 0)
     ch = max(2, int(o.height * sc.character_height) // 2 * 2)
     # Nhiều nhân vật trong khung hẹp (9:16): thu nhỏ để mỗi người vừa phần ngang của mình, không
     # đứng chồng lên nhau. Cho lấn 25% vì hình nhân vật thường có viền trong suốt hai bên.
-    fit = ""
+    fit, slot = "", 0
     if len(actors) > 1:
         slot = max(2, int((o.width - 2 * int(o.width * 0.04)) / len(actors) * 1.25) // 2 * 2)
         fit = f",scale='min(iw,{slot})':-2"
+    shown = [focus] if focus is not None else list(range(len(actors)))
+    portrait = o.height > o.width
     graph = [f"[0:v]{bg}[b0]"]
-    for i, actor in enumerate(actors):
-        flip = ",hflip" if actor.flip else ""
-        graph.append(f"[{i + 2}:v]scale=-2:{ch}{fit}{flip},format=rgba[c{i}]")
-        y = _actor_y(actor, ch, sc.character_motion)
-        graph.append(f"[b{i}][c{i}]overlay=x={actor.x}:y={y}:format=auto[b{i + 1}]")
-    tail = f"[b{len(actors)}]"
+    n = 0
+    for i in shown:
+        actor = actors[i]
+        moved = Actor(actor.frames, actor.x, actor.flip, [(a - offset, b - offset) for a, b in actor.talk],
+                      actor.phase, moves=[(a - offset, b - offset, m) for a, b, m in actor.moves],
+                      cut=actor.cut, padded=actor.padded)
+        grow = (1 + lipsync.PAD_TOP) if actor.padded else 1.0  # khung có lề: phóng thêm để hình giữ cỡ
+        widen = (1 + 2 * lipsync.PAD_X) if actor.padded else 1.0
+        shake = _move_x(moved, ch) if sc.character_motion else ""
+        if focus is not None:
+            # Quay cận: phần có hình cao hơn khung một chút, đầu cách mép trên 14%, chân ra ngoài
+            # đáy khung. Hình quá rộng thì thu lại vừa bề ngang, khi đó vẫn đứng chạm đáy khung.
+            top = min(actor.top, 0.8)
+            cc = max(2, int(o.height * 1.08 / (1 - top)) // 2 * 2)
+            cap = int(o.width * widen) // 2 * 2
+            # một bước scale (hình tới đúng cỡ cuối luôn), đỡ tốn hơn phóng to rồi thu lại
+            graph.append(f"[{i + 2}:v]scale='min(iw*{cc}/ih,{cap})':-2,format=rgba[c{n}]")
+            x = "(W-w)/2" if portrait else f"{int(o.width * 0.42)}-w/2"
+            x = f"'{_content_x(x, widen)}{shake}'"
+            y = _actor_y(moved, cc, sc.character_motion, base=f"max(H-h,{int(o.height * 0.14)}-h*{top:.4f})")
+        else:
+            flip = ",hflip" if actor.flip else ""
+            hh = int(ch * grow) // 2 * 2
+            size = f"'min(iw*{hh}/ih,{int(slot * widen) // 2 * 2})':-2" if fit else f"-2:{hh}"
+            graph.append(f"[{i + 2}:v]scale={size}{flip},format=rgba[c{n}]")
+            x, y = f"'{_content_x(actor.x, widen)}{shake}'", _actor_y(moved, ch, sc.character_motion)
+        graph.append(f"[b{n}][c{n}]overlay=x={x}:y={y}:format=auto[b{n + 1}]")
+        n += 1
+    if inset is not None:  # ô người nghe: khung trắng góc trên phải, thấy nửa trên nhân vật
+        bw = int(o.width * (0.34 if portrait else 0.22)) // 2 * 2
+        bh = int(bw * 1.2) // 2 * 2
+        pad = max(4, bw // 40)
+        bx, by = o.width - bw - int(o.width * 0.04), int(o.height * 0.16)  # dưới tiêu đề
+        ih = (bh - 2 * pad) // 2 * 2
+        flip = ",hflip" if _needs_flip(actors[inset].faces, 1, 2, "right") else ""
+        graph.append(f"[b{n}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=white:t=fill,"
+                     f"drawbox=x={bx + pad}:y={by + pad}:w={bw - 2 * pad}:h={ih}:color=0xFFF8E1:t=fill[b{n + 1}]")
+        n += 1
+        top = min(actors[inset].top, 0.8)
+        sh = int(ih * 1.8 / (1 - top)) // 2 * 2  # nửa trên phần có hình lấp đầy ô
+        graph.append(f"[{inset + 2}:v]scale=-2:{sh},crop='min(iw,{bw - 2 * pad})':{ih}:(iw-ow)/2:"
+                     f"{max(0, int(sh * top - ih * 0.06))}{flip},format=rgba[c{n}]")
+        graph.append(f"[b{n}][c{n}]overlay=x={bx}+({bw}-w)/2:y={by + pad}:format=auto[b{n + 1}]")
+        n += 1
+    tail = f"[b{n}]"
     fade = min(sc.fade, duration / 3)
-    if fade > 0:
-        tail += f"fade=t=in:d={fade:.3f},fade=t=out:st={duration - fade:.3f}:d={fade:.3f},"
-    else:
-        tail += "null,"
+    fades = []
+    if fade > 0 and fade_in:
+        fades.append(f"fade=t=in:d={fade:.3f}")
+    if fade > 0 and fade_out:
+        fades.append(f"fade=t=out:st={duration - fade:.3f}:d={fade:.3f}")
+    tail += ",".join(fades) + "," if fades else "null,"
     graph.append(tail + "format=yuv420p[v]")
     # -pattern_type none: tên ảnh có ký tự % không bị hiểu nhầm là chuỗi ảnh.
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "image2", "-pattern_type", "none", "-i", str(scene.image)]
     if voice_path is not None:
-        cmd += ["-i", str(voice_path)]
+        cmd += (["-ss", f"{offset:.3f}"] if offset > 0 else []) + ["-i", str(voice_path)]
     else:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
+    start = str(round(offset * o.fps))
     for actor in actors:
-        cmd += ["-framerate", str(o.fps), "-start_number", "0", "-i", str(actor.frames)]
+        cmd += ["-framerate", str(o.fps), "-start_number", start, "-i", str(actor.frames)]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "1:a:0",
             "-af", f"aresample=44100,aformat=channel_layouts=stereo,apad,atrim=0:{duration:.3f}",
             "-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", o.preset, "-crf", str(o.crf),
             "-r", str(o.fps), "-c:a", "aac", "-b:a", "128k", str(out)]
     _run(cmd, cancel)
+
+
+@dataclass(frozen=True)
+class Shot:
+    """Một đoạn quay trong cảnh (giây tính từ đầu cảnh). focus/inset: như _render_scene."""
+    start: float
+    end: float
+    focus: int | None = None
+    inset: int | None = None
+
+
+def plan_shots(spoken: list["_SpokenLine"], actor_keys: list[str], duration: float) -> list[Shot]:
+    """Cảnh hội thoại quay cận: mỗi lượt lời một đoạn, quay cận người nói, ô nhỏ là người vừa nói
+    trước đó (hoặc người sắp nói). Lời người dẫn chuyện quay toàn cảnh. Lời liền nhau của cùng một
+    người gộp thành một đoạn."""
+    if len(actor_keys) < 2 or not spoken:
+        return [Shot(0.0, duration)]
+    turns: list[tuple[float, str | None]] = []
+    for sp in spoken:
+        who = sp.line.speaker if sp.line.speaker in actor_keys else None
+        if not turns or turns[-1][1] != who:
+            turns.append((sp.start, who))
+    turns[0] = (0.0, turns[0][1])
+    shots: list[Shot] = []
+    for k, (start, who) in enumerate(turns):
+        end = turns[k + 1][0] if k + 1 < len(turns) else duration
+        if end - start < 1e-3:
+            continue
+        if who is None:
+            shots.append(Shot(start, end))
+            continue
+        before = [w for _s, w in turns[:k] if w not in (None, who)]
+        after = [w for _s, w in turns[k + 1:] if w not in (None, who)]
+        others = [w for w in actor_keys if w != who]
+        listener = (before[-1:] or after[:1] or others[:1])[0]
+        shots.append(Shot(start, end, actor_keys.index(who), actor_keys.index(listener)))
+    return shots or [Shot(0.0, duration)]
 
 
 @dataclass
@@ -305,6 +514,7 @@ class _SpokenLine:
     path: Path | None = None
     duration: float = 0.0
     words: list[captions.Cue] = field(default_factory=list)
+    cues: list[captions.Cue] = field(default_factory=list)  # phụ đề của câu, tính từ đầu video
 
 
 def _voice_for(line: Line, cast: dict[str, lipsync.CastMember], settings: RenderSettings
@@ -400,6 +610,11 @@ def write_chapters(scenes: list[Scene], starts: list[float], video: Path) -> Pat
     return path
 
 
+def _shape(char: lipsync.Character) -> tuple[float, bool, float]:
+    return (lipsync.content_top(char.body), lipsync.cut_at_bottom(char.body),
+            lipsync.springiness(char.body.parent))
+
+
 def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: Progress = _noop,
                   cancel: threading.Event | None = None) -> Path:
     """Dựng video hoạt hình từ settings.scene. Voice (nếu bật) đọc riêng từng câu với giọng của
@@ -410,15 +625,21 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
     sc, v = settings.scene, settings.voice
     narrator: lipsync.Character | None = None
     cast: dict[str, lipsync.CastMember] = {}
+    costumes, script = costume.split_script(sc.script)
     if sc.character_dir.strip():
         folder = Path(sc.character_dir)
         if (folder / "body.png").is_file():
-            narrator = lipsync.Character.load(folder)
+            if not costumes:
+                narrator = lipsync.Character.load(folder)
         else:
             cast = lipsync.load_cast(folder)
-            if not cast:
+            if not cast and not costumes:
                 raise ValueError(f"Thư mục {folder} không có body.png hoặc thư mục nhân vật con nào")
-    scenes = parse_script(sc.script, sc.image_dir, set(cast))
+    if costumes:  # dòng "Tên = mô tả": tạo nhân vật hoá trang, đè lên nhân vật trùng tên trong thư mục
+        progress(0.0, "Tạo nhân vật hoá trang")
+        cast.update(lipsync.load_cast(costume.build_cast(costumes)))
+    scenes = parse_script(script, sc.image_dir, set(cast), sc.auto_mood)
+    scenes = add_mascot_scenes(scenes, sc.mascot, sc.intro, sc.outro, cast, narrator is not None)
     check_inputs(settings)
     fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None
     use_tts = v.enabled and v.source == "tts"
@@ -434,6 +655,9 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         cues: list[captions.Cue] = []
         t = 0.0
         starts: list[float] = []
+        bubbles: list[captions.Bubble] = []
+        bubbled: set[int] = set()  # phụ đề của các câu đã hiện thành bong bóng
+        shapes: dict[str, tuple[float, bool, float]] = {}  # nhân vật -> (top, cắt đáy, độ dẻo), đo một lần
         voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
         for n, scene in enumerate(scenes):
             _check(cancel)
@@ -451,7 +675,8 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                 else:
                     sp.duration = per_line
                     line_cues = captions.even_cues(line.text, per_line, settings.subtitle.max_words)
-                cues += [captions.Cue(c.start + t + pos, c.end + t + pos, c.text) for c in line_cues]
+                sp.cues = [captions.Cue(c.start + t + pos, c.end + t + pos, c.text) for c in line_cues]
+                cues += sp.cues
                 spoken.append(sp)
                 pos += sp.duration + (LINE_GAP if use_tts else 0)
             duration = max(0.5, (pos - (LINE_GAP if use_tts and spoken else 0)) + (sc.pause if use_tts else 0))
@@ -477,34 +702,118 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                 return [(sp.start, sp.start + sp.duration) for sp in spoken
                         if sp.path is not None and owner(sp.line)]
 
+            def moods(owner) -> list[tuple[float, str | None]]:
+                return [(sp.start, sp.line.mood) for sp in spoken if owner(sp.line)]
+
+            def acts(owner, index: int) -> tuple[tuple[float, float, str], ...]:
+                """Cử chỉ tự diễn theo lời (acting.py): câu của mình thì gật, lắc, nghiêng, nhấn;
+                câu của người khác thì phản ứng như người đang nghe."""
+                out: list[tuple[float, float, str]] = []
+                for sp in spoken:
+                    if owner(sp.line):
+                        gs = acting.speaker_gestures(sp.line.text, sp.words, sp.duration, sp.line.mood)
+                    else:
+                        gs = acting.listener_gestures(sp.line.text, sp.words, sp.duration, sp.line.mood, index)
+                    out += [(sp.start + g.start, sp.start + g.end, g.kind) for g in gs]
+                return tuple(out)
+
+            def actor_motion(shape: tuple[float, bool, float], mv: list, phase: float,
+                             gestures: tuple[tuple[float, float, str], ...] = ()
+                             ) -> tuple[float, bool, lipsync.Motion | None]:
+                """(content_top trong khung, cắt ở đáy, Motion) của một nhân vật trong cảnh này."""
+                top, cut, springy = shape
+                if not sc.character_motion:
+                    return top, cut, None
+                motion = lipsync.Motion(phase, tuple(mv), 0.35 if cut else springy, gestures)
+                return (lipsync.PAD_TOP + top) / (1 + lipsync.PAD_TOP), cut, motion
+
+            def moves(owner) -> list[tuple[float, float, str]]:
+                mine = [sp for sp in spoken if owner(sp.line)]
+                return [(sp.start, mine[k + 1].start if k + 1 < len(mine) else duration, sp.line.mood)
+                        for k, sp in enumerate(mine) if sp.line.mood]
+
+            def gazes(i: int, flip: bool) -> list[tuple[float, str | None]]:
+                """Hướng mắt của nhân vật thứ i (trái sang phải): người nghe nhìn người đang nói,
+                người nói nhìn người vừa nói trước mình (hoặc người bên cạnh)."""
+                out: list[tuple[float, str | None]] = []
+                last: int | None = None
+                for sp in spoken:
+                    who = names.index(sp.line.speaker) if sp.line.speaker in names else None
+                    if who is None:
+                        target = None
+                    elif who != i:
+                        target = who
+                    else:
+                        target = last if last is not None and last != i else (i + 1 if i + 1 < len(names) else i - 1)
+                    if target is None or target < 0 or target == i:
+                        out.append((sp.start, None))
+                    else:
+                        right = target > i
+                        out.append((sp.start, "r" if right != flip else "l"))
+                    if who is not None:
+                        last = who
+                return out
+
             actors: list[Actor] = []
+            names: list[str] = []
             if narrator is not None:
+                if not shapes:
+                    shapes[""] = _shape(narrator)
+                top, cut, motion = actor_motion(shapes[""], moves(lambda _l: True), 0.0,
+                                                 acts(lambda _l: True, 0))
                 frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
-                                              work, seed=n * 10)
+                                              work, seed=n * 10, moods=moods(lambda _l: True), motion=motion)
                 actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
-                                    talk=talks(lambda _l: True)))
+                                    talk=talks(lambda _l: True), moves=moves(lambda _l: True), top=top,
+                                    cut=cut, padded=motion is not None))
             elif cast:
                 names = scene.speakers
                 xs = _positions(len(names), sc.character_side, settings.output.width)
                 for i, key in enumerate(names):
                     member = cast[key]
-                    frames = lipsync.build_frames(member.character, mouths(lambda l, k=key: l.speaker == k),
-                                                  duration, fps, ffmpeg, work, seed=n * 10 + i)
-                    actors.append(Actor(frames, xs[i], _needs_flip(member.faces, i, len(names), sc.character_side),
-                                        talk=talks(lambda l, k=key: l.speaker == k), phase=1.7 * i))
+                    mine = (lambda l, k=key: l.speaker == k)
+                    flip = _needs_flip(member.faces, i, len(names), sc.character_side)
+                    if key not in shapes:
+                        shapes[key] = _shape(member.character)
+                    top, cut, motion = actor_motion(shapes[key], moves(mine), 1.7 * i, acts(mine, i))
+                    frames = lipsync.build_frames(member.character, mouths(mine), duration, fps, ffmpeg, work,
+                                                  seed=n * 10 + i, moods=moods(mine), gazes=gazes(i, flip),
+                                                  motion=motion)
+                    actors.append(Actor(frames, xs[i], flip, talk=talks(mine), phase=1.7 * i, faces=member.faces,
+                                        top=top, moves=moves(mine), cut=cut, padded=motion is not None))
 
             starts.append(t)
-            part = work / f"scene_{n:03d}.mp4"
             motion = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"
-            _render_scene(ffmpeg, scene, motion, duration, voice_path, settings, part, cancel, actors)
-            parts.append(part)
+            if scene.greeting and actors:
+                shots = [Shot(0.0, duration, focus=0)]
+            elif sc.camera == "closeup":
+                shots = plan_shots(spoken, names, duration)
+            else:
+                shots = [Shot(0.0, duration)]
+            for k, shot in enumerate(shots):
+                part = work / f"scene_{n:03d}_{k:02d}.mp4"
+                _render_scene(ffmpeg, scene, motion, shot.end - shot.start, voice_path, settings, part, cancel,
+                              actors, offset=shot.start, fade_in=k == 0, fade_out=k == len(shots) - 1,
+                              focus=shot.focus, inset=shot.inset)
+                parts.append(part)
+                if shot.focus is None or scene.greeting or not names:
+                    continue
+                # Câu ngắn của người được quay cận: hiện bong bóng lời thay cho phụ đề
+                for sp in spoken:
+                    if (shot.start - 1e-3 <= sp.start < shot.end and sp.line.speaker == names[shot.focus]
+                            and len(sp.line.text.split()) <= BUBBLE_MAX_WORDS):
+                        bubbles.append(captions.Bubble(t + sp.start, t + min(shot.end, sp.start + sp.duration
+                                                                               + 0.4), sp.line.text))
+                        bubbled.update(id(c) for c in sp.cues)
             t += duration
 
+        burned = [c for c in cues if id(c) not in bubbled]
         if fixed_cues is not None:
-            cues = fixed_cues
+            cues = burned = fixed_cues
+            bubbles = []  # phụ đề sửa tay: giữ nguyên chữ người dùng đã sửa
         progress(0.9, "Ghép cảnh, chèn chữ và nhạc nền")
-        tmp_out = finish_video(ffmpeg, work, parts, t, cues, settings, 1.0 if use_tts else 0, [], cancel,
-                               voice_index=0 if use_tts else None)
+        tmp_out = finish_video(ffmpeg, work, parts, t, burned, settings, 1.0 if use_tts else 0, [], cancel,
+                               voice_index=0 if use_tts else None, bubbles=bubbles)
         shutil.move(str(tmp_out), out_path)
         write_srt(settings, cues, out_path)
         write_chapters(scenes, starts, out_path)

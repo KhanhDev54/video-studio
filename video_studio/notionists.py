@@ -25,6 +25,11 @@ LIPS = {"X": "variant04", "A": "variant13", "B": "variant27", "C": "variant25", 
 PARTS = {"hair": "Kiểu tóc", "body": "Áo", "gesture": "Tay", "eyes": "Mắt", "brows": "Lông mày",
          "nose": "Mũi", "glasses": "Kính", "beard": "Râu"}
 OPTIONAL = {"gesture", "glasses", "beard", "bodyIcon"}
+# Biểu cảm (lipsync.EMOTIONS) -> bộ phận thay thế: mắt, lông mày, cử chỉ tay của bộ Notionists
+MOODS = {"vui": {"eyes": "variant03", "gesture": "waveLongArm"},
+         "buon": {"brows": "variant13"},
+         "gian": {"brows": "variant08", "gesture": "pointLongArm"},
+         "ngac": {"eyes": "variant05", "brows": "variant12", "gesture": "waveLongArms"}}
 SKIN = ["#F9D9C0", "#F1C27D", "#E0AC69", "#C68642", "#8D5524"]
 HAIR = ["#1C1C1C", "#3B2A20", "#6D4C41", "#A0522D", "#E6C27A", "#B03A2E"]
 SHIRT = ["#FFFFFF", "#90CAF9", "#A5D6A7", "#FFCC80", "#F48FB1", "#CE93D8", "#FFF59D"]
@@ -159,14 +164,28 @@ def _stack(*images: QImage, clip: list[tuple[float, float, float, float]] | None
     return img
 
 
-def layers(parts: dict[str, str], colors: tuple[str, str, str]) -> dict[str, QImage]:
-    """Đủ bộ PNG cho lipsync.Character: body, blink, mouth_X..H."""
+def _body_and_blink(parts: dict[str, str], colors: tuple[str, str, str]) -> tuple[QImage, QImage]:
     boxes = _eye_boxes(parts, colors)
-    out = {"body": render(svg(parts, colors, skip={"lips"})),
-           # mắt nhắm: trong khung mắt vẽ lại mặt (da) và mọi thứ trừ mắt, rồi nét mi và kính
-           "blink": _stack(render(svg(parts, colors, skip={"eyes", "lips", "glasses"})),
-                           render(_closed_eyes_svg(boxes)), render(svg(parts, colors, only={"glasses"})),
-                           clip=boxes, clipped=1)}
+    body = render(svg(parts, colors, skip={"lips"}))
+    # mắt nhắm: trong khung mắt vẽ lại mặt (da) và mọi thứ trừ mắt, rồi nét mi và kính
+    blink = _stack(render(svg(parts, colors, skip={"eyes", "lips", "glasses"})),
+                   render(_closed_eyes_svg(boxes)), render(svg(parts, colors, only={"glasses"})),
+                   clip=boxes, clipped=1)
+    return body, blink
+
+
+def layers(parts: dict[str, str], colors: tuple[str, str, str]) -> dict[str, QImage]:
+    """Đủ bộ PNG cho lipsync.Character: body, blink, mouth_X..H, và body_/blink_ của từng biểu cảm."""
+    out: dict[str, QImage] = {}
+    out["body"], out["blink"] = _body_and_blink(parts, colors)
+    for mood, change in MOODS.items():
+        mood_parts = {**parts, **change}
+        if mood_parts.get("glasses") and "eyes" in change:  # kính che mắt biểu cảm: giữ mắt gốc
+            mood_parts["eyes"] = parts.get("eyes", "variant01")
+        if "eyes" in change and mood_parts["eyes"] == "variant03":  # mắt cười đã híp, không chớp
+            out[f"body_{mood}"] = render(svg(mood_parts, colors, skip={"lips"}))
+        else:
+            out[f"body_{mood}"], out[f"blink_{mood}"] = _body_and_blink(mood_parts, colors)
     for shape, lips in LIPS.items():
         out[f"mouth_{shape}"] = render(svg({**parts, "lips": lips}, colors, only={"lips"}))
     return out
