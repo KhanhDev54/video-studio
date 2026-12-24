@@ -269,3 +269,25 @@ def test_preset_overwrite_asks_first(window, monkeypatch):
     window.title_text.setText("Bản sau")
     window._save_preset()  # trả lời "Không": giữ bản đầu
     assert asked and window.presets.load("Mèo con 1").title.text == "Bản đầu"
+
+
+def test_character_dialog_mascot_and_mood_preview(window):
+    from video_studio import character_maker as cm
+    from video_studio.gui.character_dialog import CharacterDialog
+
+    dlg = CharacterDialog("", window)
+    dlg.mascot.setCurrentIndex(dlg.mascot.findData("Bíp"))
+    s = dlg.spec()
+    assert (s.name, s.kind, s.accessory, s.color.upper()) == ("Bíp", "slime", "tai_nghe", cm.MASCOTS["Bíp"]["color"])
+    dlg.mood.setCurrentIndex(dlg.mood.findData("ngac"))
+    dlg._tick()
+    assert not dlg.preview.pixmap().isNull()
+
+
+def test_camera_setting_round_trip(window):
+    window.camera.setCurrentIndex(window.camera.findData("closeup"))
+    s = window.collect_settings()
+    assert s.scene.camera == "closeup"
+    s.scene.camera = "fixed"
+    window.apply_settings(s)
+    assert window.camera.currentData() == "fixed"

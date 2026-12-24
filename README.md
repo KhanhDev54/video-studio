@@ -2,7 +2,7 @@
 
 App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản phẩm từ **footage của bạn** hoặc footage có giấy phép.
 
-## Tính năng (v0.2)
+## Tính năng (v0.3)
 
 - Nhập nhiều video hoặc cả thư mục.
 - Cắt ghép tự động: chọn đoạn dài ngẫu nhiên trong khoảng min/max, xáo trộn thứ tự, ghép thành video 9:16, 16:9 hoặc 1:1 (cắt lấp đầy khung hoặc thêm viền).
@@ -14,6 +14,9 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Hội thoại nhiều nhân vật**: kịch bản dạng `Mèo: lời thoại`, mỗi nhân vật có giọng (giọng, tốc độ, cao độ), vị trí và khẩu hình riêng; ai nói thì miệng người đó cử động.
 - **Tạo nhân vật ngay trong app** (nút "Tạo nhân vật…" ở tab Hoạt hình): người nét vẽ tay (bộ Notionists, CC0: 64 kiểu tóc, 25 kiểu áo, tay, kính, râu) hoặc con vật hoạt hình; tự tô màu, vẽ đủ 9 khẩu hình và mắt nhắm.
 - Nhân vật thở nhẹ và nhún đầu khi nói (tắt được).
+- **Biểu cảm và động tác**: ghi `Mèo (vui): lời` trong kịch bản để đổi mặt và tư thế tay (vui, buồn, giận, ngạc nhiên), kèm động tác: vui nhảy, ngạc nhiên giật nảy, giận rung người, buồn chùng xuống. Người đang nghe liếc mắt nhìn người đang nói.
+- **Máy quay cận người nói** (tab Hoạt hình → Máy quay): cảnh hội thoại cắt sang cận cảnh người đang nói, người nghe hiện trong ô nhỏ góc trên để thấy phản ứng; câu ngắn (tối đa 4 từ, vd. "Hả?!") hiện thành bong bóng lời thay cho phụ đề.
+- **Linh vật slime**: loài "Slime" và 6 mẫu linh vật dựng sẵn (Mầm, Bíp, Dâu, Vương, Cam, Ngọc) trong cửa sổ Tạo nhân vật, phối 8 món đồ: nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ.
 - Ảnh bìa YouTube (thumbnail) tự tạo từ cảnh đầu: tiêu đề chữ to + nhân vật.
 - Lưu đệm giọng đọc trong `~/.video_studio/tts_cache`: câu không đổi thì không gọi Edge TTS lại (preview nhanh hơn); các câu mới được tạo 4 câu cùng lúc.
 - Cân bằng âm lượng cả video (EBU R128, `loudnorm` 2 lượt) về mức mục tiêu, mặc định -14 LUFS; chỉnh hoặc tắt ở tab Âm thanh.
@@ -72,7 +75,20 @@ nhưng nhớ mang theo bánh mì.
 Kể: Thế là hai bạn lên đường.
 ```
 
+Thêm biểu cảm trong ngoặc sau tên để đổi mặt, tư thế tay và động tác của nhân vật từ câu đó:
+
+```text
+Mầm (vui): Chào các bạn, mình là Mầm!
+Mèo (ngạc nhiên): Hả?!
+Mèo (giận): Cậu ăn mất cá của tớ đúng không?
+Mầm (buồn): Tớ xin lỗi mà...
+```
+
+Biểu cảm nhận: `vui` (cũng gõ `cười`, `hào hứng`), `buồn` (`khóc`, `thất vọng`), `giận` (`tức`, `bực`, `cáu`), `ngạc nhiên` (`bất ngờ`, `sợ`, `hoảng`); gõ không dấu cũng được. Biểu cảm giữ đến câu sau của chính nhân vật đó (kể cả lúc đang nghe người khác nói); câu sau không ghi gì thì trở lại mặt bình thường. Biểu cảm không có trong danh sách được báo trước khi dựng và giữ mặt bình thường. Nhân vật tự vẽ không có hình biểu cảm thì vẫn dùng hình thường.
+
 Dòng không có tên nối tiếp lời của dòng trước; `Kể:` là lời người dẫn chuyện (giọng ở tab Voice). Tên không phân biệt hoa thường; gõ không dấu (`Meo:` cho `Mèo`) cũng được nếu không trùng nhân vật khác, còn gõ sai dấu thì không được nhận. Trong mỗi cảnh chỉ những nhân vật có lời mới xuất hiện, xếp từ trái sang phải theo thứ tự nói.
+
+**Máy quay** "Cận người nói + ô người nghe": trong cảnh có từ hai nhân vật, mỗi lượt lời là một cú máy cận người đang nói (to, giữa khung), người vừa nói trước đó (hoặc sắp nói) hiện trong ô nhỏ góc trên phải. Lời người dẫn chuyện quay toàn cảnh. Câu ngắn của người được quay cận hiện thành bong bóng lời phía trên đầu và không lặp lại ở phụ đề (file `.srt` vẫn đủ mọi câu).
 
 Khi bật giọng AI, mỗi cảnh dài bằng lời đọc cộng thời gian nghỉ; khi tắt voice, mỗi cảnh dài theo "Giây/cảnh". Dùng 16:9 cho video YouTube thường, 9:16 cho Shorts.
 
@@ -81,11 +97,13 @@ Khi bật giọng AI, mỗi cảnh dài bằng lời đọc cộng thời gian n
 Tab Hoạt hình → "Tạo nhân vật…": chọn tên (tên này dùng trong kịch bản, ví dụ `Lan: Chào bạn!`), loài, màu da/lông, màu áo/bụng, màu tóc, giọng và cao độ.
 
 - **Người (nét vẽ tay)**: nửa người, phong cách minh hoạ, ráp từ bộ [Notionists](https://heyzoish.gumroad.com/l/notionists) của Zoish (giấy phép CC0, dùng thương mại không cần ghi nguồn; lấy qua [DiceBear](https://www.dicebear.com)). Chọn kiểu tóc, áo, tay (cầm điện thoại, chỉ tay...), mắt, lông mày, mũi, kính, râu. Nhân vật nhìn nghiêng nên app tự lật để hai người quay vào nhau.
-- **Mèo, chó, thỏ, gấu, người hoạt hình, quái vật**: app tự vẽ, toàn thân, chọn kiểu mắt và phụ kiện (nơ, kính, mũ, khăn). Khung bên phải xem trước nhân vật đang nói và chớp mắt; nút "Ngẫu nhiên" để thử nhanh.
+- **Slime, mèo, chó, thỏ, gấu, người hoạt hình, quái vật**: app tự vẽ, toàn thân, chọn kiểu mắt và phụ kiện (nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ). Ô "Mẫu linh vật" có 6 slime dựng sẵn; chọn một mẫu rồi đổi tên, màu, đồ tuỳ ý. Ô "Xem biểu cảm" cạnh khung xem trước cho xem từng biểu cảm. Khung bên phải xem trước nhân vật đang nói và chớp mắt; nút "Ngẫu nhiên" để thử nhanh.
 
-"Lưu nhân vật" ghi vào `<thư mục dàn nhân vật>/<tên>/` đủ `body.png`, `mouth_X..H.png`, `blink.png` và `nhanvat.json`, rồi tự chọn thư mục đó làm "Nhân vật nói". Tạo vài nhân vật vào cùng một thư mục là có ngay dàn nhân vật cho hội thoại. Các file là PNG thường nên bạn có thể mở bằng phần mềm vẽ để chỉnh thêm.
+"Lưu nhân vật" ghi vào `<thư mục dàn nhân vật>/<tên>/` đủ `body.png`, `mouth_X..H.png`, `blink.png`, mắt liếc `look_l.png`/`look_r.png`, lớp biểu cảm (`body_vui.png`, `blink_gian.png`, `mouth_X_buon.png`...) và `nhanvat.json`, rồi tự chọn thư mục đó làm "Nhân vật nói". Tạo vài nhân vật vào cùng một thư mục là có ngay dàn nhân vật cho hội thoại. Các file là PNG thường nên bạn có thể mở bằng phần mềm vẽ để chỉnh thêm.
 
-Muốn nhân vật riêng hơn thì tự vẽ theo hướng dẫn bên dưới. Bộ Notionists vẽ miệng theo biểu cảm nên app chọn 9 kiểu môi gần nhất với 9 khẩu hình; khớp miệng không chính xác bằng hình tự vẽ riêng cho từng khẩu hình.
+Muốn nhân vật riêng hơn thì tự vẽ theo hướng dẫn bên dưới. Bộ Notionists vẽ miệng theo biểu cảm nên app chọn 9 kiểu môi gần nhất với 9 khẩu hình; khớp miệng không chính xác bằng hình tự vẽ riêng cho từng khẩu hình. Biểu cảm của kiểu nét vẽ tay chỉ đổi mắt, lông mày và cử chỉ tay có sẵn trong bộ (vẫy tay, chỉ tay), nên nhẹ hơn các loài app tự vẽ, và không có mắt liếc.
+
+Nhân vật tự vẽ muốn có biểu cảm thì thêm `body_<bc>.png` (mặt và tư thế của biểu cảm, thay `body.png`), tuỳ chọn `blink_<bc>.png` và `mouth_X_<bc>.png` (miệng lúc nghỉ), với `<bc>` là `vui`, `buon`, `gian`, `ngac`. Mắt liếc là `look_l.png`/`look_r.png`, phủ lên mắt như `blink.png`. Nhân vật nửa người (hình chạm đáy khung) nhún xuống thay vì nhảy lên để không lộ mép cắt.
 
 ## Nhân vật nói khớp miệng
 
@@ -120,10 +138,10 @@ GitHub Actions (`.github/workflows/tests.yml`) chạy toàn bộ test trên Wind
 | `video_studio/captions.py` | Tạo file ASS cho tiêu đề và phụ đề |
 | `video_studio/voice.py` | Edge TTS + mốc thời gian từng từ |
 | `video_studio/pipeline.py` | Gọi FFmpeg: cắt, nối, chèn chữ, trộn âm, xuất hàng loạt |
-| `video_studio/scenes.py` | Hoạt hình theo cảnh: đọc kịch bản, ảnh chuyển động, ghép cảnh |
+| `video_studio/scenes.py` | Hoạt hình theo cảnh: đọc kịch bản (cả biểu cảm), ảnh chuyển động, động tác, máy quay cận, ghép cảnh |
 | `video_studio/thumbnail.py` | Ảnh bìa YouTube |
 | `video_studio/selftest.py` | Tự kiểm tra bản đóng gói (`VideoStudio.exe --selftest kq.json`) |
-| `video_studio/character_maker.py` | Tạo nhân vật: vẽ thân, 9 khẩu hình, mắt nhắm bằng QPainter |
+| `video_studio/character_maker.py` | Tạo nhân vật: vẽ thân, 9 khẩu hình, mắt nhắm, mắt liếc, biểu cảm, linh vật slime bằng QPainter |
 | `video_studio/notionists.py` | Ráp nhân vật nét vẽ tay từ `assets/notionists.json` (CC0, xuất bằng `tools/export_notionists.mjs`) |
 | `video_studio/gui/character_dialog.py` | Cửa sổ "Tạo nhân vật" |
 | `video_studio/lipsync.py` | Nhân vật nói khớp miệng: khẩu hình từ Rhubarb hoặc độ to, chớp mắt |

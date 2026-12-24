@@ -266,7 +266,8 @@ def _draw_head(p: QPainter, s: CharacterSpec):
         _ellipse(p, x0, 330, 60, 34, QColor(255, 105, 140, 90), outline=None)
 
 
-def _draw_eyes(p: QPainter, s: CharacterSpec, mood: str | None = None):
+def _draw_eyes(p: QPainter, s: CharacterSpec, mood: str | None = None, look: int = 0):
+    """`look`: -1 liếc sang trái, 1 liếc sang phải (chỉ với mặt bình thường)."""
     if mood == "vui":  # mắt cười cong
         for cx in (EYE_L, EYE_R):
             _style(p, None, "#2B2B2B", 9)
@@ -284,18 +285,21 @@ def _draw_eyes(p: QPainter, s: CharacterSpec, mood: str | None = None):
             _ellipse(p, cx - 7, EYE_Y + 4, 10, 10, "#FFFFFF", outline=None)
         return
     for cx in (EYE_L, EYE_R):
-        if s.eyes == "cham":
-            _ellipse(p, cx - 16, EYE_Y - 22, 32, 44, "#1E1E1E", outline=None)
-            _ellipse(p, cx - 6, EYE_Y - 14, 10, 10, "#FFFFFF", outline=None)
+        if s.eyes == "cham":  # mắt chấm: cả con mắt dịch theo hướng nhìn
+            d = look * 8
+            _ellipse(p, cx - 16 + d, EYE_Y - 22, 32, 44, "#1E1E1E", outline=None)
+            _ellipse(p, cx - 6 + d, EYE_Y - 14, 10, 10, "#FFFFFF", outline=None)
         elif s.eyes == "long_lanh":
+            d = look * 12
             _ellipse(p, cx - 42, EYE_Y - 48, 84, 96, "#FFFFFF", "#2B2B2B", 5)
-            _ellipse(p, cx - 28, EYE_Y - 26, 56, 64, "#3E2723", outline=None)
-            _ellipse(p, cx - 16, EYE_Y - 18, 18, 18, "#FFFFFF", outline=None)
-            _ellipse(p, cx + 6, EYE_Y + 14, 9, 9, "#FFFFFF", outline=None)
+            _ellipse(p, cx - 28 + d, EYE_Y - 26, 56, 64, "#3E2723", outline=None)
+            _ellipse(p, cx - 16 + d, EYE_Y - 18, 18, 18, "#FFFFFF", outline=None)
+            _ellipse(p, cx + 6 + d, EYE_Y + 14, 9, 9, "#FFFFFF", outline=None)
         else:
+            d = look * 14
             _ellipse(p, cx - 35, EYE_Y - 40, 70, 80, "#FFFFFF", "#2B2B2B", 5)
-            _ellipse(p, cx - 18, EYE_Y - 14, 36, 40, "#1E1E1E", outline=None)
-            _ellipse(p, cx - 9, EYE_Y - 8, 12, 12, "#FFFFFF", outline=None)
+            _ellipse(p, cx - 18 + d, EYE_Y - 14, 36, 40, "#1E1E1E", outline=None)
+            _ellipse(p, cx - 9 + d, EYE_Y - 8, 12, 12, "#FFFFFF", outline=None)
 
 
 def _eye_box(s: CharacterSpec, mood: str | None = None) -> tuple[float, float]:
@@ -433,6 +437,21 @@ def draw_blink(s: CharacterSpec, mood: str | None = None) -> QImage:
     return img
 
 
+def draw_look(s: CharacterSpec, look: int) -> QImage:
+    """Lớp mắt liếc (look_l.png / look_r.png): phủ màu mặt lên mắt rồi vẽ lại con ngươi lệch
+    sang một bên. Dùng khi nhân vật nghe người khác nói (mặt bình thường)."""
+    img, p = _canvas()
+    p.translate(0, face_offset(s))
+    rx, ry = _eye_box(s)
+    for cx in (EYE_L, EYE_R):
+        _ellipse(p, cx - rx - 2, EYE_Y - ry - 2, rx * 2 + 4, ry * 2 + 4, _face_color(s), outline=None)
+    _draw_eyes(p, s, None, look)
+    if s.accessory == "kinh":
+        _draw_glasses(p)
+    p.end()
+    return img
+
+
 def draw_mouth(shape: str, dy: float = 0) -> QImage:
     """Khẩu hình theo chuẩn Rhubarb: X nghỉ, A mím, B hé răng, C mở vừa, D mở to, E tròn,
     F chu môi, G răng chạm môi, H lưỡi."""
@@ -513,7 +532,8 @@ def layers(s: CharacterSpec) -> dict[str, QImage]:
         from . import notionists as nt
         return nt.layers({**nt.default_parts(), **s.parts}, (s.color, s.hair, s.accent))
     dy = face_offset(s)
-    out = {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m, dy) for m in SHAPES}}
+    out = {"body": draw_body(s), "blink": draw_blink(s), **{f"mouth_{m}": draw_mouth(m, dy) for m in SHAPES},
+           "look_l": draw_look(s, -1), "look_r": draw_look(s, 1)}
     for mood in EMOTIONS:
         out[f"body_{mood}"] = draw_body(s, mood)
         if mood != "vui":  # mắt cười đã híp, không cần chớp

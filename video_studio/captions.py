@@ -192,14 +192,24 @@ def _bubble_events(width: int, height: int, b: Bubble, font_size: int) -> list[s
     Hình vẽ bằng lệnh vẽ ASS (\\p1), toạ độ tính từ tâm bóng để phóng to quanh tâm."""
     text = " ".join(b.text.split())
     size = font_size
-    est = lambda sz: len(text) * sz * 0.58  # noqa: E731  (ước lượng bề rộng chữ đậm)
-    while est(size) > width * 0.62 and size > 20:
-        size = int(size * 0.9)
-    w = int(est(size) + size * 1.4)
-    h = int(size * 1.9)
+    est = lambda sz: len(text) * sz * 0.58  # noqa: E731  (ước lượng bề rộng chữ đậm, một dòng)
     portrait = height > width
-    cx = int(min(max(width * (0.36 if portrait else 0.2), w / 2 + width * 0.04), width - w / 2 - width * 0.04))
-    cy = int(height * (0.15 if portrait else 0.2))
+    # Bóng nằm bên trái, dưới tiêu đề, không lấn sang ô người nghe ở góc trên phải. Câu dài thì
+    # ngắt thành hai dòng trước khi phải thu nhỏ chữ.
+    room = width * 0.5
+    lines = [text]
+    words = text.split()
+    if est(size) + size * 1.4 > room and len(words) > 1:
+        cut = min(range(1, len(words)), key=lambda k: abs(len(" ".join(words[:k])) - len(" ".join(words[k:]))))
+        lines = [" ".join(words[:cut]), " ".join(words[cut:])]
+    longest = max(lines, key=len)
+    width_of = lambda sz: len(longest) * sz * 0.58 + sz * 1.4  # noqa: E731
+    while width_of(size) > room and size > 20:
+        size = int(size * 0.9)
+    w = int(width_of(size))
+    h = int(size * (0.7 + 1.2 * len(lines)))
+    cx = int(max(width * (0.32 if portrait else 0.22), w / 2 + width * 0.04))
+    cy = int(max(height * 0.2, height * 0.165 + h / 2))  # dưới tiêu đề (phía trên giữa)
     r = min(h // 2, 40)
     x0, y0, x1, y1 = -w // 2, -h // 2, w // 2, h // 2
     rect = (f"m {x0 + r} {y0} l {x1 - r} {y0} b {x1} {y0} {x1} {y0} {x1} {y0 + r} l {x1} {y1 - r} "
@@ -209,10 +219,11 @@ def _bubble_events(width: int, height: int, b: Bubble, font_size: int) -> list[s
     pop = "\\fscx40\\fscy40\\t(0,140,\\fscx100\\fscy100)\\fad(60,120)"
     shape = f"\\an7\\pos({cx},{cy})\\bord6\\shad0\\1c&HFFFFFF&\\3c&H222222&{pop}\\p1"
     t0, t1 = _ts(b.start), _ts(b.end)
+    body = "\\N".join(_escape(line) for line in lines)
     return [f"Dialogue: 2,{t0},{t1},Bubble,,0,0,0,,{{{shape}}}{tail}{{\\p0}}",
             f"Dialogue: 3,{t0},{t1},Bubble,,0,0,0,,{{{shape}}}{rect}{{\\p0}}",
             f"Dialogue: 4,{t0},{t1},Bubble,,0,0,0,,{{\\an5\\pos({cx},{cy})\\fs{size}\\bord0\\shad0"
-            f"\\1c&H2B2BE5&{pop}}}{_escape(text)}"]
+            f"\\1c&H2B2BE5&{pop}}}{body}"]
 
 
 def build_ass(width: int, height: int, duration: float, title: TitleSettings,

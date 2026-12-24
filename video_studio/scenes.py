@@ -260,6 +260,39 @@ class Actor:
     phase: float = 0.0  # lệch nhịp thở giữa các nhân vật
     faces: str | None = None  # hướng nhìn trong hình gốc (để lật khi đặt vào ô người nghe)
     top: float = 0.0  # phần trong suốt phía trên hình (lipsync.content_top), để canh theo đầu
+    moves: list[tuple[float, float, str]] = field(default_factory=list)  # (từ, đến, biểu cảm): động tác
+    cut: bool = False  # hình nửa người (cắt ở đáy): không nhảy lên, chỉ nhún xuống
+
+
+def _between(a: float, b: float) -> str:
+    return f"between(t,{a:.3f},{b:.3f})"
+
+
+def _move_y(actor: Actor, height: int) -> str:
+    """Động tác dọc theo biểu cảm, bắt đầu ở câu có biểu cảm: vui nhảy hai nhịp, ngạc nhiên giật nảy
+    lên, buồn chùng người xuống (giữ đến câu sau). Nhân vật nửa người thì nhún xuống thay vì nhảy."""
+    up = -1 if not actor.cut else 0.6  # nhân vật nửa người: đổi chiều thành nhún xuống
+    terms = []
+    for a, b, mood in actor.moves:
+        if mood == "vui":
+            e = min(b, a + 0.8)
+            terms.append(f"{up * height * 0.06:.1f}*abs(sin(2*PI*(t-{a:.3f})*1.25))*{_between(a, e)}")
+        elif mood == "ngac":
+            e = min(b, a + 0.4)
+            terms.append(f"{up * height * 0.08:.1f}*sin(PI*(t-{a:.3f})/{e - a:.3f})*{_between(a, e)}")
+        elif mood == "buon":
+            terms.append(f"{height * 0.03:.1f}*min(1,(t-{a:.3f})/0.6)*{_between(a, b)}")
+    return "".join(f"+({t})" for t in terms)
+
+
+def _move_x(actor: Actor, height: int) -> str:
+    """Giận: rung người qua lại rồi tắt dần trong nửa giây đầu câu."""
+    terms = []
+    for a, b, mood in actor.moves:
+        if mood == "gian":
+            e = min(b, a + 0.6)
+            terms.append(f"{height * 0.02:.1f}*sin(2*PI*(t-{a:.3f})*9)*(1-(t-{a:.3f})/{e - a:.3f})*{_between(a, e)}")
+    return "".join(f"+({t})" for t in terms)
 
 
 def _actor_y(actor: Actor, height: int, motion: bool, base: str = "H-h") -> str:
@@ -268,7 +301,7 @@ def _actor_y(actor: Actor, height: int, motion: bool, base: str = "H-h") -> str:
     if not motion:
         return base
     breath = max(1.0, height * 0.012)
-    y = f"{base}+{breath:.1f}*(1+sin(2*PI*t/2.6+{actor.phase:.2f}))/2"
+    y = f"{base}+{breath:.1f}*(1+sin(2*PI*t/2.6+{actor.phase:.2f}))/2" + _move_y(actor, height)
     if actor.talk:
         speaking = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in actor.talk)
         y += f"+{max(1.0, height * 0.025):.1f}*abs(sin(2*PI*t*2.2))*min(1,{speaking})"
@@ -319,7 +352,9 @@ def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice
     for i in shown:
         actor = actors[i]
         moved = Actor(actor.frames, actor.x, actor.flip, [(a - offset, b - offset) for a, b in actor.talk],
-                      actor.phase)
+                      actor.phase, moves=[(a - offset, b - offset, m) for a, b, m in actor.moves],
+                      cut=actor.cut)
+        shake = _move_x(moved, ch) if sc.character_motion else ""
         if focus is not None:
             # Quay cận: phần có hình cao hơn khung một chút, đầu cách mép trên 14%, chân ra ngoài
             # đáy khung. Hình quá rộng thì thu lại vừa bề ngang, khi đó vẫn đứng chạm đáy khung.
@@ -327,18 +362,19 @@ def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice
             cc = max(2, int(o.height * 1.08 / (1 - top)) // 2 * 2)
             graph.append(f"[{i + 2}:v]scale=-2:{cc},scale='min(iw,{o.width // 2 * 2})':-2,format=rgba[c{n}]")
             x = "(W-w)/2" if portrait else f"{int(o.width * 0.42)}-w/2"
+            x = f"'{x}{shake}'" if shake else x
             y = _actor_y(moved, cc, sc.character_motion, base=f"max(H-h,{int(o.height * 0.14)}-h*{top:.4f})")
         else:
             flip = ",hflip" if actor.flip else ""
             graph.append(f"[{i + 2}:v]scale=-2:{ch}{fit}{flip},format=rgba[c{n}]")
-            x, y = actor.x, _actor_y(moved, ch, sc.character_motion)
+            x, y = (f"'{actor.x}{shake}'" if shake else actor.x), _actor_y(moved, ch, sc.character_motion)
         graph.append(f"[b{n}][c{n}]overlay=x={x}:y={y}:format=auto[b{n + 1}]")
         n += 1
     if inset is not None:  # ô người nghe: khung trắng góc trên phải, thấy nửa trên nhân vật
         bw = int(o.width * (0.34 if portrait else 0.22)) // 2 * 2
         bh = int(bw * 1.2) // 2 * 2
         pad = max(4, bw // 40)
-        bx, by = o.width - bw - int(o.width * 0.04), int(o.height * (0.1 if portrait else 0.08))
+        bx, by = o.width - bw - int(o.width * 0.04), int(o.height * 0.16)  # dưới tiêu đề
         ih = (bh - 2 * pad) // 2 * 2
         flip = ",hflip" if _needs_flip(actors[inset].faces, 1, 2, "right") else ""
         graph.append(f"[b{n}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=white:t=fill,"
@@ -551,6 +587,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         starts: list[float] = []
         bubbles: list[captions.Bubble] = []
         bubbled: set[int] = set()  # phụ đề của các câu đã hiện thành bong bóng
+        shapes: dict[str, tuple[float, bool]] = {}  # nhân vật -> (content_top, cut_at_bottom), đo một lần
         voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
         for n, scene in enumerate(scenes):
             _check(cancel)
@@ -598,25 +635,56 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             def moods(owner) -> list[tuple[float, str | None]]:
                 return [(sp.start, sp.line.mood) for sp in spoken if owner(sp.line)]
 
+            def moves(owner) -> list[tuple[float, float, str]]:
+                mine = [sp for sp in spoken if owner(sp.line)]
+                return [(sp.start, mine[k + 1].start if k + 1 < len(mine) else duration, sp.line.mood)
+                        for k, sp in enumerate(mine) if sp.line.mood]
+
+            def gazes(i: int, flip: bool) -> list[tuple[float, str | None]]:
+                """Hướng mắt của nhân vật thứ i (trái sang phải): người nghe nhìn người đang nói,
+                người nói nhìn người vừa nói trước mình (hoặc người bên cạnh)."""
+                out: list[tuple[float, str | None]] = []
+                last: int | None = None
+                for sp in spoken:
+                    who = names.index(sp.line.speaker) if sp.line.speaker in names else None
+                    if who is None:
+                        target = None
+                    elif who != i:
+                        target = who
+                    else:
+                        target = last if last is not None and last != i else (i + 1 if i + 1 < len(names) else i - 1)
+                    if target is None or target < 0 or target == i:
+                        out.append((sp.start, None))
+                    else:
+                        right = target > i
+                        out.append((sp.start, "r" if right != flip else "l"))
+                    if who is not None:
+                        last = who
+                return out
+
             actors: list[Actor] = []
             names: list[str] = []
             if narrator is not None:
                 frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
                                               work, seed=n * 10, moods=moods(lambda _l: True))
+                if not shapes:
+                    shapes[""] = (0.0, lipsync.cut_at_bottom(narrator.body))
                 actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
-                                    talk=talks(lambda _l: True)))
+                                    talk=talks(lambda _l: True), moves=moves(lambda _l: True), cut=shapes[""][1]))
             elif cast:
                 names = scene.speakers
                 xs = _positions(len(names), sc.character_side, settings.output.width)
                 for i, key in enumerate(names):
                     member = cast[key]
                     mine = (lambda l, k=key: l.speaker == k)
+                    flip = _needs_flip(member.faces, i, len(names), sc.character_side)
                     frames = lipsync.build_frames(member.character, mouths(mine), duration, fps, ffmpeg, work,
-                                                  seed=n * 10 + i, moods=moods(mine))
-                    actors.append(Actor(frames, xs[i], _needs_flip(member.faces, i, len(names), sc.character_side),
-                                        talk=talks(mine), phase=1.7 * i, faces=member.faces,
-                                        top=lipsync.content_top(member.character.body) if sc.camera == "closeup"
-                                        else 0.0))
+                                                  seed=n * 10 + i, moods=moods(mine), gazes=gazes(i, flip))
+                    if key not in shapes:
+                        body = member.character.body
+                        shapes[key] = (lipsync.content_top(body), lipsync.cut_at_bottom(body))
+                    actors.append(Actor(frames, xs[i], flip, talk=talks(mine), phase=1.7 * i, faces=member.faces,
+                                        top=shapes[key][0], moves=moves(mine), cut=shapes[key][1]))
 
             starts.append(t)
             motion = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"

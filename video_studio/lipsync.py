@@ -4,6 +4,7 @@ Thư mục nhân vật gồm các PNG nền trong suốt, cùng kích thước k
     body.png                 thân + mặt, không có miệng (bắt buộc)
     mouth_X.png, mouth_A.png ... mouth_H.png   các khẩu hình (ít nhất 2 hình)
     blink.png                mắt nhắm, phủ lên khi chớp mắt (không bắt buộc)
+    look_l.png, look_r.png   mắt liếc trái/phải, phủ lên khi nghe người khác nói (không bắt buộc)
 
 Biểu cảm (không bắt buộc), dùng khi kịch bản ghi "Tên (vui): lời":
     body_vui.png             thân + mặt của biểu cảm (thay body.png, có thể đổi cả tư thế tay)
@@ -85,6 +86,7 @@ class Character:
     mouths: dict[str, Path]
     blink: Path | None
     moods: dict[str, Mood] = field(default_factory=dict)
+    looks: dict[str, Path] = field(default_factory=dict)  # "l"/"r" -> lớp mắt liếc
 
     @classmethod
     def load(cls, folder: str | Path) -> "Character":
@@ -104,7 +106,8 @@ class Character:
                 moods[key] = Mood(mbody, mblink if mblink.is_file() else None,
                                   {sh: folder / f"mouth_{sh}_{key}.png" for sh in SHAPES
                                    if (folder / f"mouth_{sh}_{key}.png").is_file()})
-        return cls(body, mouths, blink if blink.is_file() else None, moods)
+        looks = {d: folder / f"look_{d}.png" for d in "lr" if (folder / f"look_{d}.png").is_file()}
+        return cls(body, mouths, blink if blink.is_file() else None, moods, looks)
 
     def mouth_for(self, shape: str) -> str:
         for s in FALLBACK.get(shape, shape):
@@ -238,6 +241,20 @@ def content_top(png: Path) -> float:
     return 0.0
 
 
+def cut_at_bottom(png: Path) -> bool:
+    """Hình bị cắt ở đáy (nhân vật nửa người): hàng dưới cùng có hình trên một đoạn đáng kể.
+    Nhân vật kiểu này không nhảy lên được vì sẽ lộ mép cắt."""
+    from PySide6.QtGui import QImage
+
+    img = QImage(str(png))
+    if img.isNull() or img.height() == 0:
+        return False
+    y = img.height() - 1
+    step = max(1, img.width() // 60)
+    solid = sum(img.pixelColor(x, y).alpha() > 128 for x in range(0, img.width(), step))
+    return solid >= 6
+
+
 def mood_at(moods: list[tuple[float, str | None]], t: float) -> str | None:
     """Biểu cảm tại thời điểm t: biểu cảm của câu gần nhất đã bắt đầu (giữ đến câu sau của
     cùng nhân vật, kể cả lúc đang nghe người khác nói)."""
@@ -251,13 +268,15 @@ def mood_at(moods: list[tuple[float, str | None]], t: float) -> str | None:
 
 
 def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: int, ffmpeg: str,
-                 workdir: Path, seed: int = 0, moods: list[tuple[float, str | None]] = ()) -> Path:
+                 workdir: Path, seed: int = 0, moods: list[tuple[float, str | None]] = (),
+                 gazes: list[tuple[float, str | None]] = ()) -> Path:
     """Ghép sẵn body + miệng (+ mắt nhắm) thành PNG rồi tạo chuỗi khung f_00000.png... (hard link,
     không tốn dung lượng) đúng `fps`. Trả về mẫu đường dẫn dùng với `-framerate fps -i`.
     Dùng chuỗi khung thay cho concat demuxer vì cách concat xử lý thời lượng ảnh khác nhau
     giữa các bản FFmpeg."""
     blinks = blink_times(duration, seed) if char.blink or any(m.blink for m in char.moods.values()) else []
     moods = sorted(moods, key=lambda m: m[0])
+    gazes = sorted(gazes, key=lambda g: g[0])
     workdir.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"char_{seed:03d}_", dir=workdir))  # không đè khung của lần gọi khác
     composed: dict[tuple[str, bool, str | None], Path] = {}
@@ -272,9 +291,10 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
         closed = any(a <= t < b for a, b in blinks)
         if closed and not (char.moods[mood].blink if mood else char.blink):
             closed = False
-        st = (char.mouth_for(shape), closed, mood)
+        look = mood_at(gazes, t) if mood is None and not closed else None  # mặt biểu cảm: không liếc
+        st = (char.mouth_for(shape), closed, mood, look if look in char.looks else None)
         if st not in composed:
-            composed[st] = _compose(char, st[0], st[1], ffmpeg, workdir, st[2])
+            composed[st] = _compose(char, st[0], st[1], ffmpeg, workdir, st[2], st[3])
         frame = folder / f"f_{n:05d}.png"
         try:
             os.link(composed[st], frame)
@@ -284,18 +304,21 @@ def build_frames(char: Character, cues: list[MouthCue], duration: float, fps: in
 
 
 def _compose(char: Character, mouth: str, closed: bool, ffmpeg: str, workdir: Path,
-             mood: str | None = None) -> Path:
+             mood: str | None = None, look: str | None = None) -> Path:
     # Mỗi nhân vật một tên riêng: trong hội thoại nhiều nhân vật dùng chung workdir.
     tag = hashlib.sha1(str(char.body.resolve()).encode()).hexdigest()[:10]
     m = char.moods.get(mood) if mood else None
-    out = workdir / f"char_{tag}_{mouth}{'_blink' if closed else ''}{f'_{mood}' if m else ''}.png"
+    eyes = char.looks.get(look) if look and not m and not closed else None
+    out = workdir / (f"char_{tag}_{mouth}{'_blink' if closed else ''}{f'_{mood}' if m else ''}"
+                     f"{f'_look{look}' if eyes else ''}.png")
     if out.is_file():
         return out
     body, blink = (m.body, m.blink) if m else (char.body, char.blink)
     mouth_png = m.mouths.get(mouth, char.mouths[mouth]) if m else char.mouths[mouth]
-    layers = [body, mouth_png] + ([blink] if closed and blink else [])
+    layers = [body, mouth_png] + ([blink] if closed and blink else []) + ([eyes] if eyes else [])
     inputs = [x for p in layers for x in ("-i", str(p))]
-    graph = "[0][1]overlay=format=auto" + ("[t];[t][2]overlay=format=auto" if len(layers) == 3 else "")
+    graph = "[0][1]overlay=format=auto" + "".join(f"[t{k}];[t{k}][{k + 2}]overlay=format=auto"
+                                                  for k in range(len(layers) - 2))
     _run_text([ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph + ",format=rgba",
                "-frames:v", "1", str(out)])
     return out
