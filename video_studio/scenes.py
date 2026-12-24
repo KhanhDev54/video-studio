@@ -403,6 +403,15 @@ def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice
     portrait = o.height > o.width
     graph = [f"[0:v]{bg}[b0]"]
     n = 0
+    sprites = backgrounds.ambient(scene.image) if sc.character_motion else []
+    first_sprite = 2 + len(actors)
+    for k, sp in enumerate(sprites):  # nền vẽ sẵn: mây trôi, lá và cánh hoa bay, đốm sáng nhấp nháy
+        x, y = _sprite_xy(sp, offset)
+        enable = ""
+        if sp["blink"]:
+            enable = f":enable='lt(mod(t+{offset + sp['ph']:.3f},{sp['blink']:.3f}),0.35)'"
+        graph.append(f"[b{n}][{first_sprite + k}:v]overlay=x='{x}':y='{y}'{enable}:format=auto[b{n + 1}]")
+        n += 1
     for i in shown:
         actor = actors[i]
         moved = Actor(actor.frames, actor.x, actor.flip, [(a - offset, b - offset) for a, b in actor.talk],
@@ -464,11 +473,27 @@ def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice
     start = str(round(offset * o.fps))
     for actor in actors:
         cmd += ["-framerate", str(o.fps), "-start_number", start, "-i", str(actor.frames)]
+    for sp in sprites:
+        cmd += ["-loop", "1", "-framerate", str(o.fps), "-i", str(sp["path"])]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "1:a:0",
             "-af", f"aresample=44100,aformat=channel_layouts=stereo,apad,atrim=0:{duration:.3f}",
             "-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", o.preset, "-crf", str(o.crf),
             "-r", str(o.fps), "-c:a", "aac", "-b:a", "128k", str(out)]
     _run(cmd, cancel)
+
+
+def _sprite_xy(sp: dict, offset: float) -> tuple[str, str]:
+    """Biểu thức x, y (FFmpeg) của một hạt trên nền: trôi đều, lắc qua lại, ra khỏi mép thì vòng lại."""
+    t = f"(t+{offset:.3f})"
+    x = f"{sp['x']:.1f}+{sp['vx']:.2f}*{t}"
+    y = f"{sp['y']:.1f}+{sp['vy']:.2f}*{t}"
+    if sp["ax"]:
+        x += f"+{sp['ax']:.1f}*sin({sp['f']:.3f}*{t}+{sp['ph']:.3f})"
+        y += f"+{sp['ay']:.1f}*sin({2 * sp['f']:.3f}*{t}+{sp['ph']:.3f})"
+    if sp["wrap"]:
+        x = f"mod({x}+w,W+w)-w"
+        y = f"mod({y}+h,H+h)-h" if sp["vy"] else y
+    return x, y  # luôn đặt trong dấu nháy đơn khi ghép vào filtergraph
 
 
 @dataclass(frozen=True)

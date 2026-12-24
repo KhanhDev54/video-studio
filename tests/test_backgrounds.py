@@ -49,3 +49,32 @@ def test_unknown_background_warning():
     s = RenderSettings()
     s.scene.script = "[nền: sao hoả]\nKể: Ngày xưa."
     assert any("sao hoả" in w for w in scenes.check_script(s))
+
+
+def test_animated_background_has_moving_layers(tmp_path):
+    path = bg.save("rung", 360, 640, tmp_path)
+    assert bg.animated_key(path) == ("rung", 360, 640)
+    assert bg.animated_key(tmp_path / "anh_cua_toi.png") is None
+    sprites = bg.ambient(path)
+    names = {os.path.basename(str(s["path"])).split("_")[1] for s in sprites}
+    assert {"la", "bui"} <= names and all(os.path.isfile(s["path"]) for s in sprites)
+    static = bg.save("lau_dai", 360, 640, tmp_path, animated=False)
+    assert bg.ambient(static) == []
+    moving = bg.ambient(bg.save("lau_dai", 360, 640, tmp_path))
+    assert any(os.path.basename(str(s["path"])).startswith("hat_may") for s in moving)  # mây tách khỏi nền để trôi
+    x, y = scenes._sprite_xy(moving[0], 1.5)
+    assert "t+1.500" in x and "mod(" in x and "'" not in x
+
+
+def test_ambient_layers_in_filter_graph(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(scenes, "_run", lambda cmd, cancel=None: calls.append(cmd))
+    s = RenderSettings()
+    s.output.width, s.output.height, s.output.fps = 360, 640, 10
+    image = bg.save("dem", 360, 640, tmp_path)
+    scene = scenes.Scene([scenes.Line(None, "Đêm.")], image)
+    scenes._render_scene("ffmpeg", scene, "none", 1.0, None, s, tmp_path / "x.mp4", None)
+    cmd = calls[0]
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert graph.count("overlay=x='") >= 16  # đom đóm bay
+    assert cmd.count("-loop") >= 16

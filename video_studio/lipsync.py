@@ -134,6 +134,7 @@ class Rig:
     arms: tuple[tuple[Path, tuple[float, float]], ...]
     faces: dict  # biểu cảm (None = bình thường) -> Path
     poses: dict  # biểu cảm -> (góc tay trái, góc tay phải)
+    top: tuple[Path, tuple[float, float]] | None = None  # món đội đầu (rig_top.png) và điểm tựa
 
     @classmethod
     def load(cls, folder: Path) -> "Rig | None":
@@ -148,8 +149,14 @@ class Rig:
             return None
         faces = {None: folder / "rig_face.png"}
         faces.update({k: folder / f"rig_face_{k}.png" for k in EMOTIONS if (folder / f"rig_face_{k}.png").is_file()})
+        top = None
+        try:
+            if (folder / "rig_top.png").is_file() and cfg.get("top"):
+                top = (folder / "rig_top.png", (float(cfg["top"][0]), float(cfg["top"][1])))
+        except (TypeError, ValueError, IndexError):
+            top = None
         return cls(files[0], ((files[1], arms[0]), (files[2], arms[1])), faces,
-                   {k: v for k, v in poses.items() if k in EMOTIONS})
+                   {k: v for k, v in poses.items() if k in EMOTIONS}, top)
 
 
 @dataclass(frozen=True)
@@ -515,6 +522,8 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
     look_w = {"l": 0.0, "r": 0.0}
     arm = [0.0, 0.0]
     arm_v = [0.0, 0.0]
+    hat, hat_v = 0.0, 0.0  # góc lệch của món đội đầu so với đầu (lò xo có quán tính)
+    prev_xf: list[tuple[float, float, float]] = []
     mood_prev, mood_from, mood_t = frames[0]["mood"], None, -10.0
     plan = []
     for n, f in enumerate(frames):
@@ -558,7 +567,18 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
         if 0 <= since < 0.3:  # nảy nhẹ khi đổi biểu cảm
             sy -= 0.04 * motion.springy * math.sin(math.pi * since / 0.3)
             sx += 0.025 * motion.springy * math.sin(math.pi * since / 0.3)
-        plan[-1].update(shape=shape, blink=blink, looks=dict(look_w), arms=angles, xf=(sx, sy, angle))
+        # Món đội đầu trễ nhịp so với người: người nghiêng/xoay thì mũ lệch ngược rồi đung đưa về,
+        # người bẹp xuống (chạm đất) thì mũ nghiêng nhẹ một bên.
+        if len(prev_xf) >= 2 and dt > 0:
+            ang_acc = (angle - 2 * prev_xf[-1][2] + prev_xf[-2][2]) / (dt * dt)
+            sy_acc = (sy - 2 * prev_xf[-1][1] + prev_xf[-2][1]) / (dt * dt)
+        else:
+            ang_acc = sy_acc = 0.0
+        side = 1 if math.sin(motion.phase * 2.3 + 0.5) >= 0 else -1
+        hat_v += (-140 * hat - 9 * hat_v - 0.85 * ang_acc + side * 30 * sy_acc * motion.springy) * dt
+        hat = max(-14.0, min(14.0, hat + hat_v * dt))
+        prev_xf.append((sx, sy, angle))
+        plan[-1].update(shape=shape, blink=blink, looks=dict(look_w), arms=angles, xf=(sx, sy, angle), hat=hat)
     paths = set()
     for pl in plan:  # nạp ảnh trước khi vẽ song song (QImage dùng chung chỉ để đọc)
         for m in (pl["mood"], pl["mood_from"]):
@@ -568,6 +588,8 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
     paths |= set(char.looks.values())
     if rig is not None:
         paths |= {rig.base, *(a for a, _p in rig.arms)}
+        if rig.top is not None:
+            paths.add(rig.top[0])
     for path in paths:
         img(path)
 
@@ -608,6 +630,13 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
             d = max(pl["looks"], key=pl["looks"].get)
             eyes(char.looks.get(d), pl["looks"][d])
         eyes(blink_of(mood), pl["blink"])
+        if rig is not None and rig.top is not None:  # món đội đầu đung đưa quanh điểm tựa
+            (path, (tx, ty)) = rig.top
+            p.setOpacity(1.0)
+            p.translate(tx, ty)
+            p.rotate(pl["hat"])
+            p.translate(-tx, -ty)
+            p.drawImage(0, 0, cache[path])
         p.end()
         if not frame.save(str(folder / f"f_{pl['n']:05d}.png"), "PNG", 70):  # nén vừa: nhanh, ~0.1 MB
             raise OSError(f"Không ghi được khung hình vào {folder}")

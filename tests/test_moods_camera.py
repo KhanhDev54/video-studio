@@ -330,3 +330,17 @@ def test_guess_emotion_wider_vocabulary():
     assert lipsync.guess_emotion("Im đi!") == "gian"
     assert lipsync.guess_emotion("Chết rồi, quên mất!") == "ngac"
     assert lipsync.guess_emotion("Lá vàng rơi") is None
+
+
+def test_hat_sways_on_its_own_layer(tmp_path):
+    spec = cm.CharacterSpec("Vua", "slime", "#B388FF", accessory="vuong_mien+rau")
+    folder = cm.make_character(spec, tmp_path)
+    char = lipsync.Character.load(folder)
+    assert char.rig.top is not None and char.rig.top[1] == (300.0, 150.0 + cm.face_offset(spec))
+    plain = lipsync.Character.load(cm.make_character(cm.CharacterSpec("Trơn", "slime", "#B388FF"), tmp_path))
+    assert plain.rig.top is None
+    # mặt trong khung động không vẽ vương miện (vương miện ở lớp riêng)
+    assert cm.draw_body(spec, None, "face_only") != cm.draw_body(spec, None, "face")
+    m = lipsync.Motion(0.0, (), 1.0, ((0.2, 0.85, "shake"),))
+    pattern = lipsync.build_frames(char, [], 1.2, 20, "ffmpeg", tmp_path, seed=1, motion=m)
+    assert len(list(Path(pattern).parent.glob("f_*.png"))) == 24

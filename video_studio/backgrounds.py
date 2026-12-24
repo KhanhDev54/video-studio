@@ -103,7 +103,17 @@ def _hills(p: QPainter, w: float, h: float, y: float, amp: float, color, phase: 
     p.drawPath(path)
 
 
+_CLOUDS: list | None = None  # khi khác None: mây không vẽ lên nền mà ghi lại để làm mây trôi
+
+
 def _cloud(p: QPainter, x: float, y: float, s: float, alpha: int = 240):
+    if _CLOUDS is not None:
+        _CLOUDS.append((x, y, s, alpha))
+        return
+    _draw_cloud(p, x, y, s, alpha)
+
+
+def _draw_cloud(p: QPainter, x: float, y: float, s: float, alpha: int = 240):
     _fill(p, _vgrad(y - 40 * s, y + 30 * s, (0, QColor(255, 255, 255, alpha)), (1, QColor(225, 236, 250, alpha))))
     for dx, dy, r in ((0, 0, 34), (36, -18, 44), (80, -4, 38), (116, 6, 28), (50, 12, 36)):
         p.drawEllipse(QPointF(x + dx * s, y + dy * s), r * s, r * s * 0.9)
@@ -563,31 +573,156 @@ _DRAW = {"lau_dai": _lau_dai, "rung": _rung, "ao": _ao, "lang": _lang, "cung_die
          "bien": _bien, "dem": _dem}
 
 
-def render(key: str, width: int, height: int, seed: int = 7) -> QImage:
-    """Vẽ nền `key` (xem SCENES) ở kích thước width x height."""
+def render(key: str, width: int, height: int, seed: int = 7, clouds: list | None = None) -> QImage:
+    """Vẽ nền `key` (xem SCENES) ở kích thước width x height. Truyền `clouds` (danh sách rỗng) để
+    không vẽ mây lên nền mà nhận lại vị trí mây (x, y, cỡ, độ đục) cho lớp mây trôi."""
+    global _CLOUDS
     if key not in _DRAW:
         raise ValueError(f"Không có nền “{key}”. Các nền có sẵn: {names()}")
     img = QImage(width, height, QImage.Format.Format_RGB32)
     img.fill(QColor("#FFFFFF"))
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    _CLOUDS = clouds
     try:
         # chi tiết theo cạnh ngắn; khung dọc có nhiều trời nên vẽ cảnh to hơn cho đỡ trống
         s = min(width, height) / 720 * (1.35 if height > width else 1.0)
         _DRAW[key](p, float(width), float(height), s, random.Random(seed))
     finally:
         p.end()
+        _CLOUDS = None
     return img
 
 
-def save(key: str, width: int, height: int, folder: str | Path) -> Path:
-    """Ghi nền ra PNG trong `folder` (dùng lại nếu đã có cùng kích thước)."""
-    path = Path(folder) / f"nen_{key}_{width}x{height}.png"
+def save(key: str, width: int, height: int, folder: str | Path, animated: bool = True) -> Path:
+    """Ghi nền ra PNG trong `folder` (dùng lại nếu đã có cùng kích thước). `animated`: nền không có
+    mây, mây và các hạt bay (lá, cánh hoa, đom đóm...) do `ambient` thêm khi dựng."""
+    path = Path(folder) / f"nen_{key}_{width}x{height}{'_dong' if animated else ''}.png"
     if not path.is_file():
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not render(key, width, height).save(str(path)):
+        if not render(key, width, height, clouds=[] if animated else None).save(str(path)):
             raise OSError(f"Không ghi được {path}")
     return path
+
+
+# ---------- cảnh động: mây trôi, hạt bay ----------
+
+_ANIMATED = re.compile(r"^nen_([a-z_]+?)_(\d+)x(\d+)_dong\.png$")
+
+
+def animated_key(image: str | Path) -> tuple[str, int, int] | None:
+    """Ảnh nền động do save() ghi -> (khoá nền, rộng, cao); ảnh khác -> None."""
+    m = _ANIMATED.match(Path(image).name)
+    if not m or m.group(1) not in SCENES:
+        return None
+    return m.group(1), int(m.group(2)), int(m.group(3))
+
+
+def _sprite(folder: Path, name: str, w: int, h: int, draw) -> Path:
+    path = folder / f"hat_{name}_{w}x{h}.png"
+    if not path.is_file():
+        img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        try:
+            draw(p)
+        finally:
+            p.end()
+        img.save(str(path))
+    return path
+
+
+def _petal(color: str):
+    def draw(p: QPainter):
+        c = QColor(color)
+        path = QPainterPath(QPointF(4, 12))
+        path.cubicTo(QPointF(8, 0), QPointF(22, 0), QPointF(28, 10))
+        path.cubicTo(QPointF(20, 20), QPointF(10, 22), QPointF(4, 12))
+        _fill(p, _vgrad(0, 22, (0, c.lighter(120)), (1, c.darker(110))))
+        p.drawPath(path)
+    return draw
+
+
+def _leaf(color: str):
+    def draw(p: QPainter):
+        c = QColor(color)
+        path = QPainterPath(QPointF(2, 16))
+        path.quadTo(QPointF(16, -4), QPointF(34, 10))
+        path.quadTo(QPointF(18, 30), QPointF(2, 16))
+        _fill(p, _vgrad(0, 30, (0, c.lighter(115)), (1, c.darker(115))))
+        p.drawPath(path)
+        p.setPen(QPen(c.darker(140), 1.5))
+        p.drawLine(QPointF(4, 16), QPointF(30, 11))
+    return draw
+
+
+def _dot(color: str, size: int):
+    def draw(p: QPainter):
+        _glow(p, size / 2, size / 2, size / 2, color, 230)
+        _fill(p, QColor(255, 255, 255, 230))
+        p.drawEllipse(QPointF(size / 2, size / 2), size * 0.1, size * 0.1)
+    return draw
+
+
+def _star(p: QPainter):
+    _glow(p, 16, 16, 16, "#FFFFFF", 150)
+    path = QPainterPath(QPointF(16, 0))
+    for x, y in ((19, 13), (32, 16), (19, 19), (16, 32), (13, 19), (0, 16), (13, 13)):
+        path.lineTo(x, y)
+    path.closeSubpath()
+    _fill(p, QColor(255, 255, 255, 240))
+    p.drawPath(path)
+
+
+# loại hạt theo nền: (tên, hàm vẽ, cỡ px ở khung 720, số hạt, vận tốc x, vận tốc y, biên độ lắc)
+_PARTICLES = {
+    "lau_dai": [("canh_hoa", _petal("#F8BBD0"), 30, 10, 28, 46, 40)],
+    "rung": [("la", _leaf("#8BC34A"), 36, 9, 22, 52, 55), ("la_vang", _leaf("#FFB74D"), 36, 5, 18, 48, 50),
+             ("bui", _dot("#FFF9C4", 22), 22, 10, 6, -12, 20)],
+    "ao": [("lap_lanh", _star, 32, 7, 0, 0, 0), ("canh_hoa", _petal("#FFFFFF"), 26, 5, 30, 40, 40)],
+    "lang": [("la_vang", _leaf("#FFB74D"), 32, 8, 34, 40, 45)],
+    "cung_dien": [("bui", _dot("#FFF3E0", 22), 22, 16, 4, -14, 18)],
+    "bien": [("lap_lanh", _star, 32, 9, 0, 0, 0)],
+    "dem": [("dom_dom", _dot("#E6FF8A", 30), 30, 16, 10, -6, 40)],
+}
+
+
+def ambient(image: str | Path, folder: str | Path | None = None, seed: int = 3) -> list[dict]:
+    """Lớp động cho nền vẽ sẵn: mỗi phần tử là một ảnh nhỏ và đường đi theo thời gian, dùng làm
+    lớp overlay của FFmpeg (xem scenes._ambient_filters). Ảnh không phải nền động -> []."""
+    info = animated_key(image)
+    if info is None:
+        return []
+    key, w, h = info
+    folder = Path(folder) if folder else Path(image).parent
+    s = min(w, h) / 720 * (1.35 if h > w else 1.0)
+    rng = random.Random(seed)
+    out: list[dict] = []
+    clouds: list = []
+    render(key, 64, 64 * h // w, clouds=clouds)  # chỉ để lấy vị trí mây (vẽ nhỏ cho nhanh)
+    k = w / 64
+    for n, (x, y, cs, alpha) in enumerate(clouds):
+        size = cs * k  # cỡ mây ở khung thật
+        path = _sprite(folder, f"may{n}_{key}", max(8, int(180 * size)), max(8, int(112 * size)),
+                       lambda p, size=size, alpha=alpha: _draw_cloud(p, 34 * size, 62 * size, size, alpha))
+        out.append(dict(path=path, x=x * k - 34 * size, y=y * k - 62 * size, vx=(6 + 4 * n) * s, vy=0.0,
+                        ax=0.0, ay=0.0, f=0.0, ph=0.0, wrap=True, blink=0.0))
+    for name, draw, px, count, vx, vy, amp in _PARTICLES.get(key, []):
+        size = max(6, int(px * s))
+        path = _sprite(folder, name, size, size, lambda p, draw=draw, size=size, px=px: (p.scale(size / px, size / px), draw(p)))
+        for _ in range(count):
+            if name == "lap_lanh":  # đốm sáng nhấp nháy trên mặt nước, đứng yên
+                band = (0.5, 0.62) if key == "bien" else (0.6, 0.72)
+                out.append(dict(path=path, x=rng.uniform(0.1 if key == "bien" else 0.32, 0.9) * w, y=rng.uniform(*band) * h, vx=0.0, vy=0.0,
+                                ax=0.0, ay=0.0, f=0.0, ph=rng.uniform(0, 3), wrap=False,
+                                blink=rng.uniform(1.6, 2.8)))
+                continue
+            out.append(dict(path=path, x=rng.uniform(0, w), y=rng.uniform(0, h), vx=vx * s * rng.uniform(0.6, 1.3),
+                            vy=vy * s * rng.uniform(0.6, 1.3), ax=amp * s * rng.uniform(0.5, 1.2),
+                            ay=amp * 0.4 * s * rng.uniform(0.5, 1.2), f=rng.uniform(0.6, 1.4),
+                            ph=rng.uniform(0, 6.28), wrap=True, blink=0.0))
+    return out
 
 
 _TAG = re.compile(r"^\s*\[\s*(?:nền|nen|background)\s*:\s*(.+?)\s*\]\s*$", re.IGNORECASE)
