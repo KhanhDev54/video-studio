@@ -57,6 +57,7 @@ class Scene:
     lines: tuple[Line, ...]
     image: Path
     chapter: str | None = None  # dòng "# Tên chương" ở đầu cảnh: mở một chương YouTube
+    greeting: bool = False  # cảnh linh vật chào (add_mascot_scenes): quay cận linh vật giữa khung
 
     @property
     def text(self) -> str:
@@ -65,6 +66,32 @@ class Scene:
     @property
     def speakers(self) -> list[str]:
         return list(dict.fromkeys(l.speaker for l in self.lines if l.speaker))
+
+
+def add_mascot_scenes(scenes: list[Scene], mascot: str, intro: str, outro: str,
+                      cast: dict, has_narrator: bool) -> list[Scene]:
+    """Thêm cảnh linh vật chào ở đầu (`intro`) và cuối video (`outro`): linh vật vui vẻ vẫy tay
+    nói câu đó, trên ảnh của cảnh đầu/cuối. `mascot`: tên nhân vật trong dàn (trống = nhân vật đầu
+    tiên trong thư mục, hoặc nhân vật duy nhất)."""
+    intro, outro = " ".join(intro.split()), " ".join(outro.split())
+    if not (intro or outro) or not scenes:
+        return scenes
+    if has_narrator:
+        key = None
+    elif cast:
+        lookup = _speaker_lookup(set(cast))
+        found, key = _find_speaker(lookup, mascot) if mascot.strip() else (True, next(iter(cast)))
+        if not found or key is None:
+            raise ValueError(f"Không có nhân vật “{mascot}” trong dàn nhân vật để làm linh vật chào "
+                             f"({', '.join(m.name for m in cast.values())})")
+    else:
+        raise ValueError("Màn chào của linh vật cần chọn nhân vật ở ô “Nhân vật nói”")
+    out = list(scenes)
+    if intro:
+        out.insert(0, Scene((Line(key, intro, "vui"),), scenes[0].image, greeting=True))
+    if outro:
+        out.append(Scene((Line(key, outro, "vui"),), scenes[-1].image, greeting=True))
+    return out
 
 
 def find_images(folder: str | Path) -> list[Path]:
@@ -133,8 +160,11 @@ def _match_speaker(lookup: dict[str, str | None], raw: str) -> tuple[bool, str |
         return True, key, None, tag
 
 
-def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
+def _parse_lines(raw: list[str], speakers: set[str], auto_mood: bool = False) -> tuple[Line, ...]:
+    """`auto_mood`: câu không ghi biểu cảm thì đoán từ lời (lipsync.guess_emotion); ghi
+    "(bình thường)" để giữ mặt thường cho câu đó."""
     lines: list[Line] = []
+    tagged: list[bool] = []
     lookup = _speaker_lookup(speakers)
     for row in (r.strip() for r in raw):
         if not row:
@@ -143,15 +173,20 @@ def _parse_lines(raw: list[str], speakers: set[str]) -> tuple[Line, ...]:
         found, key, mood, _bad = _match_speaker(lookup, m.group(1)) if m else (False, None, None, None)
         if found:
             lines.append(Line(key, m.group(2).strip(), mood))
+            tagged.append(_split_mood(m.group(1))[1] is not None and _bad is None)
         elif lines:  # dòng nối tiếp lời của người đang nói
             lines[-1] = Line(lines[-1].speaker, f"{lines[-1].text} {row}".strip(), lines[-1].mood)
         else:
             lines.append(Line(None, row))
+            tagged.append(False)
+    if auto_mood:
+        lines = [l if tag or l.mood else Line(l.speaker, l.text, lipsync.guess_emotion(l.text))
+                 for l, tag in zip(lines, tagged)]
     return tuple(l for l in lines if l.text)
 
 
-def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | frozenset = frozenset()
-                 ) -> list[Scene]:
+def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | frozenset = frozenset(),
+                 auto_mood: bool = False) -> list[Scene]:
     """`speakers`: tên nhân vật (viết thường) được nhận là người nói trong dòng "Tên: lời"."""
     script = unicodedata.normalize("NFC", script.replace("\r\n", "\n"))
     blocks = [b.strip() for b in re.split(r"\n\s*\n", script) if b.strip()]
@@ -186,7 +221,8 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             image = scenes[-1].image
         else:
             raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] ở dòng đầu hoặc chọn thư mục ảnh.")
-        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}), image, chapter))
+        scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}, auto_mood),
+                            image, chapter))
     return scenes
 
 
@@ -569,7 +605,8 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             cast = lipsync.load_cast(folder)
             if not cast:
                 raise ValueError(f"Thư mục {folder} không có body.png hoặc thư mục nhân vật con nào")
-    scenes = parse_script(sc.script, sc.image_dir, set(cast))
+    scenes = parse_script(sc.script, sc.image_dir, set(cast), sc.auto_mood)
+    scenes = add_mascot_scenes(scenes, sc.mascot, sc.intro, sc.outro, cast, narrator is not None)
     check_inputs(settings)
     fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None
     use_tts = v.enabled and v.source == "tts"
@@ -668,9 +705,10 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                 frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
                                               work, seed=n * 10, moods=moods(lambda _l: True))
                 if not shapes:
-                    shapes[""] = (0.0, lipsync.cut_at_bottom(narrator.body))
+                    shapes[""] = (lipsync.content_top(narrator.body), lipsync.cut_at_bottom(narrator.body))
                 actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
-                                    talk=talks(lambda _l: True), moves=moves(lambda _l: True), cut=shapes[""][1]))
+                                    talk=talks(lambda _l: True), moves=moves(lambda _l: True), top=shapes[""][0],
+                                    cut=shapes[""][1]))
             elif cast:
                 names = scene.speakers
                 xs = _positions(len(names), sc.character_side, settings.output.width)
@@ -688,14 +726,19 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
 
             starts.append(t)
             motion = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"
-            shots = plan_shots(spoken, names, duration) if sc.camera == "closeup" else [Shot(0.0, duration)]
+            if scene.greeting and actors:
+                shots = [Shot(0.0, duration, focus=0)]
+            elif sc.camera == "closeup":
+                shots = plan_shots(spoken, names, duration)
+            else:
+                shots = [Shot(0.0, duration)]
             for k, shot in enumerate(shots):
                 part = work / f"scene_{n:03d}_{k:02d}.mp4"
                 _render_scene(ffmpeg, scene, motion, shot.end - shot.start, voice_path, settings, part, cancel,
                               actors, offset=shot.start, fade_in=k == 0, fade_out=k == len(shots) - 1,
                               focus=shot.focus, inset=shot.inset)
                 parts.append(part)
-                if shot.focus is None:
+                if shot.focus is None or scene.greeting or not names:
                     continue
                 # Câu ngắn của người được quay cận: hiện bong bóng lời thay cho phụ đề
                 for sp in spoken:

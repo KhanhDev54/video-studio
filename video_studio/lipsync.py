@@ -61,6 +61,43 @@ class MouthCue:
     shape: str
 
 
+# Đoán biểu cảm từ câu thoại khi kịch bản không ghi (bỏ dấu, viết thường). Chỉ dùng dấu hiệu rõ
+# ràng: thán từ, tiếng cười/khóc, dấu câu mạnh. Thứ tự kiểm tra: ngạc nhiên, giận, buồn, vui.
+_GUESS_WORDS = {
+    "ngac": ("troi oi", "troi dat oi", "wow", "that a", "that sao", "sao co the", "khong the nao"),
+    "gian": ("buc qua", "tuc qua", "buc minh", "tuc chet", "sao cau dam", "do xau"),
+    "buon": ("huhu", "hu hu", "oa oa", "xin loi", "buon qua", "tiec qua", "chan qua", "toi nghiep"),
+    "vui": ("haha", "ha ha", "hihi", "hi hi", "hehe", "he he", "yay", "yeah", "tuyet qua", "tuyet voi",
+            "vui qua", "hay qua", "chuc mung", "hoan ho"),
+}
+# Thán từ ngắn: chỉ tính khi là chữ đầu câu và đúng dấu ("hả" khác "Hà Nội")
+_GUESS_FIRST = {"hả": "ngac", "ơ": "ngac", "ủa": "ngac", "ối": "ngac", "oa": "ngac", "á": "ngac",
+                "hừ": "gian", "hừm": "gian", "hứ": "gian", "xì": "gian"}
+
+
+def _plain_text(text: str) -> str:
+    s = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    return " " + " ".join(re.sub(r"[^\w]+", " ", s).split()) + " "
+
+
+def guess_emotion(text: str) -> str | None:
+    """Biểu cảm gợi ý từ câu thoại ("Hả?!" -> ngạc nhiên, "Hihi" -> vui...), None nếu không rõ."""
+    stripped = text.strip()
+    if stripped.endswith(("?!", "!?")):
+        return "ngac"
+    if "!!!" in stripped:
+        return "gian"
+    first = re.split(r"[^\w]+", unicodedata.normalize("NFC", stripped).lower(), maxsplit=1)[0]
+    if first in _GUESS_FIRST:
+        return _GUESS_FIRST[first]
+    words = _plain_text(text)
+    for mood, cues in _GUESS_WORDS.items():
+        if any(f" {cue} " in words for cue in cues):
+            return mood
+    return None
+
+
 def emotion_key(tag: str) -> str | None:
     """"Ngạc nhiên", "ngac nhien", "NGẠC" -> "ngac"; "bình thường"/"" -> None. Không nhận ra -> ValueError."""
     s = unicodedata.normalize("NFD", tag.replace("đ", "d").replace("Đ", "D"))

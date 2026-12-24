@@ -291,3 +291,14 @@ def test_camera_setting_round_trip(window):
     s.scene.camera = "fixed"
     window.apply_settings(s)
     assert window.camera.currentData() == "fixed"
+
+
+def test_mascot_greeting_settings_round_trip(window):
+    window.intro.setText("Chào các bạn!")
+    window.mascot.setText("Mầm")
+    window.auto_mood.setChecked(False)
+    s = window.collect_settings()
+    assert (s.scene.intro, s.scene.mascot, s.scene.auto_mood) == ("Chào các bạn!", "Mầm", False)
+    s.scene.outro, s.scene.auto_mood = "Tạm biệt!", True
+    window.apply_settings(s)
+    assert window.outro.text() == "Tạm biệt!" and window.auto_mood.isChecked()

@@ -15,6 +15,8 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Tạo nhân vật ngay trong app** (nút "Tạo nhân vật…" ở tab Hoạt hình): người nét vẽ tay (bộ Notionists, CC0: 64 kiểu tóc, 25 kiểu áo, tay, kính, râu) hoặc con vật hoạt hình; tự tô màu, vẽ đủ 9 khẩu hình và mắt nhắm.
 - Nhân vật thở nhẹ và nhún đầu khi nói (tắt được).
 - **Biểu cảm và động tác**: ghi `Mèo (vui): lời` trong kịch bản để đổi mặt và tư thế tay (vui, buồn, giận, ngạc nhiên), kèm động tác: vui nhảy, ngạc nhiên giật nảy, giận rung người, buồn chùng xuống. Người đang nghe liếc mắt nhìn người đang nói.
+- **Tự đoán biểu cảm**: câu không ghi biểu cảm thì app đoán từ lời: "Hả?!", "Ơ...", "Trời ơi" → ngạc nhiên; "Hihi", "Tuyệt vời" → vui; "Huhu", "Xin lỗi" → buồn; "Hừ", "Bực quá", "!!!" → giận. Tắt được ở tab Hoạt hình.
+- **Linh vật chào mở đầu và kết thúc**: điền câu chào (vd. "Chào các bạn, mình là Mầm đây!") và câu kết (vd. "Nhớ bấm đăng ký kênh nhé!"), app tự thêm cảnh linh vật vui vẻ vẫy tay nói câu đó ở đầu và cuối video.
 - **Máy quay cận người nói** (tab Hoạt hình → Máy quay): cảnh hội thoại cắt sang cận cảnh người đang nói, người nghe hiện trong ô nhỏ góc trên để thấy phản ứng; câu ngắn (tối đa 4 từ, vd. "Hả?!") hiện thành bong bóng lời thay cho phụ đề.
 - **Linh vật slime**: loài "Slime" và 6 mẫu linh vật dựng sẵn (Mầm, Bíp, Dâu, Vương, Cam, Ngọc) trong cửa sổ Tạo nhân vật, phối 8 món đồ: nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ.
 - Ảnh bìa YouTube (thumbnail) tự tạo từ cảnh đầu: tiêu đề chữ to + nhân vật.
@@ -84,7 +86,11 @@ Mèo (giận): Cậu ăn mất cá của tớ đúng không?
 Mầm (buồn): Tớ xin lỗi mà...
 ```
 
-Biểu cảm nhận: `vui` (cũng gõ `cười`, `hào hứng`), `buồn` (`khóc`, `thất vọng`), `giận` (`tức`, `bực`, `cáu`), `ngạc nhiên` (`bất ngờ`, `sợ`, `hoảng`); gõ không dấu cũng được. Biểu cảm giữ đến câu sau của chính nhân vật đó (kể cả lúc đang nghe người khác nói); câu sau không ghi gì thì trở lại mặt bình thường. Biểu cảm không có trong danh sách được báo trước khi dựng và giữ mặt bình thường. Nhân vật tự vẽ không có hình biểu cảm thì vẫn dùng hình thường.
+Biểu cảm nhận: `vui` (cũng gõ `cười`, `hào hứng`), `buồn` (`khóc`, `thất vọng`), `giận` (`tức`, `bực`, `cáu`), `ngạc nhiên` (`bất ngờ`, `sợ`, `hoảng`); gõ không dấu cũng được. Biểu cảm giữ đến câu sau của chính nhân vật đó (kể cả lúc đang nghe người khác nói); câu sau không ghi gì thì trở lại mặt bình thường. Biểu cảm không có trong danh sách được báo trước khi dựng và giữ mặt bình thường.
+
+Khi bật "Tự đoán biểu cảm từ câu thoại", câu không ghi biểu cảm được đoán theo dấu hiệu rõ ràng: câu kết thúc bằng `?!`, thán từ đầu câu (`Hả`, `Ơ`, `Ủa`, `Ối`, `Á` → ngạc nhiên; `Hừ`, `Hứ`, `Xì` → giận), tiếng cười, tiếng khóc và vài cụm từ quen thuộc. Câu không có dấu hiệu nào giữ mặt bình thường; ghi `(bình thường)` để không cho app đoán ở một câu.
+
+**Linh vật chào**: điền "Câu chào mở đầu" và/hoặc "Câu chào kết thúc" ở tab Hoạt hình; "Linh vật chào" là tên nhân vật trong dàn (trống = nhân vật đầu tiên theo tên thư mục). App thêm một cảnh ở đầu (dùng ảnh của cảnh đầu) và một cảnh ở cuối (ảnh của cảnh cuối), linh vật nói với mặt vui và vẫy tay. Nhân vật tự vẽ không có hình biểu cảm thì vẫn dùng hình thường.
 
 Dòng không có tên nối tiếp lời của dòng trước; `Kể:` là lời người dẫn chuyện (giọng ở tab Voice). Tên không phân biệt hoa thường; gõ không dấu (`Meo:` cho `Mèo`) cũng được nếu không trùng nhân vật khác, còn gõ sai dấu thì không được nhận. Trong mỗi cảnh chỉ những nhân vật có lời mới xuất hiện, xếp từ trái sang phải theo thứ tự nói.
 

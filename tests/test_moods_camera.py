@@ -179,3 +179,64 @@ def test_render_closeup_dialogue_with_moods(cast_dir, bg, tmp_path, monkeypatch)
     burned = " ".join(c.text for c in seen["cues"])
     assert "Hả?!" not in burned and "Chào" in burned
     assert "Hả?!" in (tmp_path / "cận.srt").read_text(encoding="utf-8")  # file .srt vẫn đủ lời
+
+
+@pytest.mark.parametrize("text, mood", [
+    ("Hả?!", "ngac"), ("Ơ, cá đâu rồi", "ngac"), ("Trời ơi, cá của tớ đâu?", "ngac"),
+    ("Hihi vui ghê", "vui"), ("Tuyệt vời!", "vui"), ("Huhu tớ xin lỗi", "buon"),
+    ("Hừ, bực quá!", "gian"), ("Đi đâu vậy!!!", "gian"),
+    ("Cậu đi đâu đấy?", None), ("Hôm nay trời đẹp!", None), ("Hà Nội đẹp lắm", None), ("Ơn giời", None),
+])
+def test_guess_emotion(text, mood):
+    assert lipsync.guess_emotion(text) == mood
+
+
+def test_auto_mood_respects_tags(tmp_path):
+    (tmp_path / "a.png").write_bytes(b"")
+    script = "[a.png]\nMèo: Hả?!\nMầm (bình thường): Hả?!\nMầm (buồn): Hihi.\nKể: Hihi."
+    (scene,) = scenes.parse_script(script, tmp_path, {"mèo", "mầm"}, auto_mood=True)
+    assert [l.mood for l in scene.lines] == ["ngac", None, "buon", "vui"]
+    (scene,) = scenes.parse_script(script, tmp_path, {"mèo", "mầm"})
+    assert [l.mood for l in scene.lines] == [None, None, "buon", None]
+
+
+def test_mascot_scenes(cast_dir, tmp_path):
+    cast = lipsync.load_cast(cast_dir)
+    base = [scenes.Scene((scenes.Line("mèo", "Xin chào"),), tmp_path / "a.png"),
+            scenes.Scene((scenes.Line("mèo", "Tạm biệt"),), tmp_path / "b.png")]
+    out = scenes.add_mascot_scenes(base, "mam", "Chào các bạn!", "Nhớ đăng ký nhé!", cast, False)
+    assert len(out) == 4 and out[1:3] == base
+    assert out[0].lines == (scenes.Line("mầm", "Chào các bạn!", "vui"),) and out[0].image == base[0].image
+    assert out[-1].lines[0].text == "Nhớ đăng ký nhé!" and out[-1].image == base[-1].image
+    assert scenes.add_mascot_scenes(base, "", "", "", cast, False) == base
+    assert scenes.add_mascot_scenes(base, "", "Chào", "", cast, False)[0].lines[0].speaker == next(iter(cast))
+    assert scenes.add_mascot_scenes(base, "", "Chào", "", {}, True)[0].lines[0].speaker is None
+    with pytest.raises(ValueError, match="Bông"):
+        scenes.add_mascot_scenes(base, "Bông", "Chào", "", cast, False)
+
+
+def test_render_with_mascot_intro_outro(cast_dir, bg, tmp_path):
+    s = RenderSettings()
+    s.output.width, s.output.height, s.output.preset, s.output.fps = 160, 90, "ultrafast", 10
+    s.title.enabled, s.voice.enabled, s.scene.thumbnail = False, False, False
+    s.scene.script = "Mèo: Đi câu cá nhé!"
+    s.scene.image_dir, s.scene.character_dir, s.scene.seconds_per_scene = str(bg), str(cast_dir), 1.0
+    s.scene.mascot, s.scene.intro, s.scene.outro = "Mầm", "Chào các bạn!", "Nhớ đăng ký kênh nhé!"
+    out = scenes.render_scenes(s, tmp_path / "chào.mp4")
+    assert probe(out).duration == pytest.approx(3.0, abs=0.3)  # chào + 1 cảnh + kết thúc
+    srt = (tmp_path / "chào.srt").read_text(encoding="utf-8")
+    assert srt.index("Chào các bạn!") < srt.index("Đi câu cá nhé!") < srt.index("Nhớ đăng ký kênh nhé!")
+
+
+def test_greeting_scene_is_a_closeup(cast_dir, bg, tmp_path, monkeypatch):
+    calls = []
+    real = scenes._render_scene
+    monkeypatch.setattr(scenes, "_render_scene", lambda *a, **k: (calls.append(k), real(*a, **k)))
+    s = RenderSettings()
+    s.output.width, s.output.height, s.output.preset, s.output.fps = 90, 160, "ultrafast", 10
+    s.title.enabled, s.voice.enabled, s.scene.thumbnail = False, False, False
+    s.scene.script = "Mèo: Đi câu cá nhé!"
+    s.scene.image_dir, s.scene.character_dir, s.scene.seconds_per_scene = str(bg), str(cast_dir), 1.0
+    s.scene.intro = "Chào các bạn!"
+    scenes.render_scenes(s, tmp_path / "chào.mp4")
+    assert [c["focus"] for c in calls] == [0, None]  # cảnh chào quay cận, cảnh thường toàn cảnh
