@@ -29,22 +29,40 @@ def test_make_character_writes_full_set(tmp_path):
     cm.make_character(s, tmp_path, overwrite=True)
 
 
+def _skin_at(s, x, y):
+    """Màu thân (kể cả dải màu của nét "soft") tại điểm (x, y) của khung hình."""
+    from PySide6.QtGui import QImage, QPainter
+
+    cm._use(s)
+    img = QImage(cm.W, cm.H, QImage.Format.Format_ARGB32)
+    p = QPainter(img)
+    p.fillRect(0, 0, cm.W, cm.H, cm._fill(s))
+    p.end()
+    return img.pixelColor(x, y)
+
+
+def _close(a, b, tol=6):
+    return all(abs(u - v) <= tol for u, v in zip(a.getRgb()[:3], b.getRgb()[:3]))
+
+
 @pytest.mark.parametrize("kind", [k for k in cm.KINDS if k != cm.HAND_DRAWN])
 @pytest.mark.parametrize("eyes", list(cm.EYES))
-def test_blink_closes_eyes(kind, eyes):
-    s = cm.CharacterSpec(kind=kind, eyes=eyes, color="#3366CC")
+@pytest.mark.parametrize("style", list(cm.STYLES))
+def test_blink_closes_eyes(kind, eyes, style):
+    s = cm.CharacterSpec(kind=kind, eyes=eyes, color="#3366CC", style=style)
     open_ = cm.preview(s)
     closed = cm.preview(s, blink=True)
     # Tâm đồng tử: mắt mở màu tối, mắt nhắm là màu mặt.
     y = int(cm.EYE_Y + cm.face_offset(s) + 4)
-    assert open_.pixelColor(cm.EYE_L, y).lightness() < 80
-    assert closed.pixelColor(cm.EYE_L, y).name() == "#3366cc"
+    assert open_.pixelColor(cm.EYE_L, y).lightness() < 110  # tròng mắt nâu sẫm
+    assert _close(closed.pixelColor(cm.EYE_L, y), _skin_at(s, cm.EYE_L, y))
 
 
 @pytest.mark.parametrize("kind", [k for k in cm.KINDS if k != cm.HAND_DRAWN])
 @pytest.mark.parametrize("mood", list(EMOTIONS))
 def test_moods_change_face_and_blink_matches(kind, mood):
     s = cm.CharacterSpec(kind=kind, color="#3366CC")
+    assert s.style == "soft"  # nét mặc định
     imgs = cm.layers(s)
     assert {f"body_{mood}", f"mouth_X_{mood}"} <= set(imgs)
     assert imgs[f"body_{mood}"] != imgs["body"]
@@ -53,7 +71,7 @@ def test_moods_change_face_and_blink_matches(kind, mood):
     if mood == "vui":  # mắt cười: không có lớp chớp mắt
         assert f"blink_{mood}" not in imgs
     else:  # chớp mắt phủ kín mắt biểu cảm (kể cả mắt mở to khi ngạc nhiên)
-        assert cm.compose(imgs, blink=True, mood=mood).pixelColor(cm.EYE_L, y).name() == "#3366cc"
+        assert _close(cm.compose(imgs, blink=True, mood=mood).pixelColor(cm.EYE_L, y), _skin_at(s, cm.EYE_L, y))
 
 
 def test_mascots_are_slimes_with_moods(tmp_path):
