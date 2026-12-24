@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QSpinBox, QVBoxLayout,
+    QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .. import character_maker as cm
@@ -49,9 +49,17 @@ class CharacterDialog(QDialog):
         self.eyes = QComboBox()
         for key, label in cm.EYES.items():
             self.eyes.addItem(label, key)
-        self.accessory = QComboBox()
-        for key, label in cm.ACCESSORIES.items():
-            self.accessory.addItem(label, key)
+        # Ba ô phụ kiện: mặc nhiều món cùng lúc (vd. mắt ếch + vương miện + áo choàng)
+        self.accessories = [QComboBox() for _ in range(3)]
+        for box in self.accessories:
+            for key, label in cm.ACCESSORIES.items():
+                box.addItem(label, key)
+        self.accessory = self.accessories[0]
+        self.accessory_row = QWidget()
+        acc_layout = QHBoxLayout(self.accessory_row)
+        acc_layout.setContentsMargins(0, 0, 0, 0)
+        for box in self.accessories:
+            acc_layout.addWidget(box)
         self.voice = QComboBox()
         for key, label in VIETNAMESE_VOICES.items():
             self.voice.addItem(label, key)
@@ -89,7 +97,7 @@ class CharacterDialog(QDialog):
         form.addRow("Màu bụng / áo", self.accent)
         form.addRow("Màu tóc (người)", self.hair)
         form.addRow("Mắt", self.eyes)
-        form.addRow("Phụ kiện", self.accessory)
+        form.addRow("Phụ kiện", self.accessory_row)
         for group, label in nt.PARTS.items():
             form.addRow(label, self.parts[group])
         self.form = form
@@ -128,7 +136,7 @@ class CharacterDialog(QDialog):
         self._debounce.timeout.connect(self._redraw)
         # lambda: nếu nối thẳng, giá trị của tín hiệu bị hiểu là số mili giây của start(msec)
         restart = lambda *_: self._debounce.start()  # noqa: E731
-        for combo in (self.kind, self.eyes, self.accessory):
+        for combo in (self.kind, self.eyes, *self.accessories):
             combo.currentIndexChanged.connect(restart)
         for b in (self.color, self.accent, self.hair):
             b.clicked.connect(restart)
@@ -149,7 +157,7 @@ class CharacterDialog(QDialog):
     # ----- thông số <-> giao diện -----
     def _update_fields(self) -> None:
         hand = self.kind.currentData() == cm.HAND_DRAWN
-        for w in (self.eyes, self.accessory):
+        for w in (self.eyes, self.accessory_row):
             self.form.setRowVisible(w, not hand)
         for w in self.parts.values():
             self.form.setRowVisible(w, hand)
@@ -165,14 +173,23 @@ class CharacterDialog(QDialog):
         return cm.CharacterSpec(
             name=self.name.text().strip(), kind=self.kind.currentData(), color=self.color.color,
             accent=self.accent.color, hair=self.hair.color, eyes=self.eyes.currentData(),
-            accessory=self.accessory.currentData(), voice=self.voice.currentData(),
+            accessory=self._accessory(), voice=self.voice.currentData(),
             pitch=f"{self.pitch.value():+d}Hz",
             parts=self._parts() if self.kind.currentData() == cm.HAND_DRAWN else {})
 
+    def _accessory(self) -> str:
+        items: list[str] = []
+        for box in self.accessories:
+            key = box.currentData()
+            if key and key != "none" and key not in items:
+                items.append(key)
+        return "+".join(items) or "none"
+
     def set_spec(self, s: cm.CharacterSpec) -> None:
         self.name.setText(s.name)
-        for combo, value in ((self.kind, s.kind), (self.eyes, s.eyes), (self.accessory, s.accessory),
-                             (self.voice, s.voice)):
+        items = (cm.accessory_items(s) + ["none"] * 3)[:3]
+        for combo, value in ((self.kind, s.kind), (self.eyes, s.eyes), (self.voice, s.voice),
+                             *zip(self.accessories, items)):
             i = combo.findData(value)
             if i >= 0:
                 combo.setCurrentIndex(i)

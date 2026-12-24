@@ -27,7 +27,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import acting, captions, lipsync, thumbnail, voice
+from . import acting, captions, costume, lipsync, thumbnail, voice
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -255,16 +255,21 @@ def script_warnings(script: str, cast_names: list[str]) -> list[str]:
 
 def check_script(settings: RenderSettings) -> list[str]:
     """Cảnh báo về kịch bản trước khi dựng (xem script_warnings). Lỗi thật để render_scenes báo."""
+    costumes, script = costume.split_script(settings.scene.script)
+    out = costume.warnings(costumes) if costumes else []
+    dressed = [c.name for c in costumes]
     folder = Path(settings.scene.character_dir) if settings.scene.character_dir.strip() else None
-    if folder is None or not folder.is_dir():
-        return []
-    if (folder / "body.png").is_file():  # một nhân vật đọc mọi lời: chỉ kiểm tra biểu cảm của "Kể (...)"
-        return script_warnings(settings.scene.script, [])
-    try:
-        names = [m.name for m in lipsync.load_cast(folder).values()]
-    except (OSError, ValueError):
-        return []
-    return script_warnings(settings.scene.script, names)
+    if not dressed and (folder is None or not folder.is_dir()):
+        return out
+    if not dressed and (folder / "body.png").is_file():  # một người kể: chỉ kiểm tra biểu cảm "Kể (...)"
+        return out + script_warnings(script, [])
+    names = list(dressed)
+    if folder is not None and folder.is_dir() and not (folder / "body.png").is_file():
+        try:
+            names += [m.name for m in lipsync.load_cast(folder).values()]
+        except (OSError, ValueError):
+            return out
+    return out + script_warnings(script, names)
 
 
 def _motion_filter(motion: str, w: int, h: int, fps: int, frames: int, zoom: float) -> str:
@@ -620,15 +625,20 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
     sc, v = settings.scene, settings.voice
     narrator: lipsync.Character | None = None
     cast: dict[str, lipsync.CastMember] = {}
+    costumes, script = costume.split_script(sc.script)
     if sc.character_dir.strip():
         folder = Path(sc.character_dir)
         if (folder / "body.png").is_file():
-            narrator = lipsync.Character.load(folder)
+            if not costumes:
+                narrator = lipsync.Character.load(folder)
         else:
             cast = lipsync.load_cast(folder)
-            if not cast:
+            if not cast and not costumes:
                 raise ValueError(f"Thư mục {folder} không có body.png hoặc thư mục nhân vật con nào")
-    scenes = parse_script(sc.script, sc.image_dir, set(cast), sc.auto_mood)
+    if costumes:  # dòng "Tên = mô tả": tạo nhân vật hoá trang, đè lên nhân vật trùng tên trong thư mục
+        progress(0.0, "Tạo nhân vật hoá trang")
+        cast.update(lipsync.load_cast(costume.build_cast(costumes)))
+    scenes = parse_script(script, sc.image_dir, set(cast), sc.auto_mood)
     scenes = add_mascot_scenes(scenes, sc.mascot, sc.intro, sc.outro, cast, narrator is not None)
     check_inputs(settings)
     fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None

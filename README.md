@@ -17,6 +17,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Biểu cảm và động tác**: ghi `Mèo (vui): lời` trong kịch bản để đổi mặt và tư thế tay (vui, buồn, giận, ngạc nhiên), kèm động tác: vui nhảy, ngạc nhiên giật nảy, giận rung người, buồn chùng xuống. Người đang nghe liếc mắt nhìn người đang nói.
 - **Tự đoán biểu cảm**: câu không ghi biểu cảm thì app đoán từ lời: "Hả?!", "Ơ...", "Trời ơi" → ngạc nhiên; "Hihi", "Tuyệt vời" → vui; "Huhu", "Xin lỗi" → buồn; "Hừ", "Bực quá", "!!!" → giận. Tắt được ở tab Hoạt hình.
 - **Tự diễn theo lời**: khi bật chuyển động nhân vật, người nói tự gật đầu khi đồng ý ("Ừ", "Vâng", "Đúng rồi"), lắc đầu khi phủ định ("Không", "Chẳng", "Đừng"), nghiêng đầu nhún vai khi hỏi, đưa tay lên cằm khi suy nghĩ ("Hmm", "...", "để xem"), nhấn một nhịp ở từ trước dấu `!` hoặc viết HOA. Người nghe gật nhẹ cuối câu kể, nghiêng đầu khi nghe hỏi, giật mình khi bị quát. Tay xoay dần sang tư thế mới và mặt đổi trong một cái chớp mắt nên không bị giật.
+- **Hoá trang theo kịch bản**: dòng `Ếch = slime xanh lá, mắt ếch, vương miện` tự tạo nhân vật đúng mô tả (màu, trang phục, mắt, giọng), hợp cho truyện cổ tích như Hoàng tử ếch.
 - **Linh vật chào mở đầu và kết thúc**: điền câu chào (vd. "Chào các bạn, mình là Mầm đây!") và câu kết (vd. "Nhớ bấm đăng ký kênh nhé!"), app tự thêm cảnh linh vật vui vẻ vẫy tay nói câu đó ở đầu và cuối video.
 - **Máy quay cận người nói** (tab Hoạt hình → Máy quay): cảnh hội thoại cắt sang cận cảnh người đang nói, người nghe hiện trong ô nhỏ góc trên để thấy phản ứng; câu ngắn (tối đa 4 từ, vd. "Hả?!") hiện thành bong bóng lời thay cho phụ đề.
 - **Linh vật slime**: loài "Slime" và 6 mẫu linh vật dựng sẵn (Mầm, Bíp, Dâu, Vương, Cam, Ngọc) trong cửa sổ Tạo nhân vật, phối 8 món đồ: nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ.
@@ -97,6 +98,16 @@ Dòng không có tên nối tiếp lời của dòng trước; `Kể:` là lời
 
 **Máy quay** "Cận người nói + ô người nghe": trong cảnh có từ hai nhân vật, mỗi lượt lời là một cú máy cận người đang nói (to, giữa khung), người vừa nói trước đó (hoặc sắp nói) hiện trong ô nhỏ góc trên phải. Lời người dẫn chuyện quay toàn cảnh. Câu ngắn của người được quay cận hiện thành bong bóng lời phía trên đầu và không lặp lại ở phụ đề (file `.srt` vẫn đủ mọi câu).
 
+**Hoá trang theo kịch bản**: thêm dòng `Tên = mô tả` (thường ở đầu kịch bản) để app tự tạo nhân vật, không cần mở cửa sổ Tạo nhân vật:
+
+```
+Ếch = slime xanh lá, mắt ếch, vương miện, giọng nam
+Công chúa = slime hồng, tóc vàng, vương miện công chúa, mắt to
+Phù thuỷ = mũ phù thuỷ, giọng bà già
+```
+
+Mô tả là các cụm cách nhau bởi dấu phẩy. App hiểu: loài (slime, mèo, chó, thỏ, gấu, người, quái vật; không ghi là slime), màu (xanh lá, xanh dương, xanh ngọc, hồng, đỏ, cam, vàng, tím, trắng, xám, nâu, đen, be), `tóc <màu>` (slime sẽ có tóc dài), trang phục (mắt ếch, vương miện, vương miện công chúa, mũ phù thuỷ, áo choàng, râu, tóc dài, nơ, nơ cổ, kính, mũ, khăn, tai nghe, mầm lá), mắt (mắt to, mắt nhỏ, mắt tròn) và giọng (giọng nam, giọng nữ, giọng trầm, giọng cao, giọng trẻ con, giọng ông già, giọng bà già). Màu đi chung cụm với món đồ (`mũ đỏ`) là màu món đồ, không đổi màu nhân vật. Cụm không hiểu được (ví dụ `váy lấp lánh`) được báo trước khi dựng và bỏ qua. Nhân vật hoá trang trùng tên với nhân vật trong thư mục dàn nhân vật sẽ thay cho nhân vật đó.
+
 Khi bật giọng AI, mỗi cảnh dài bằng lời đọc cộng thời gian nghỉ; khi tắt voice, mỗi cảnh dài theo "Giây/cảnh". Dùng 16:9 cho video YouTube thường, 9:16 cho Shorts.
 
 ## Tạo nhân vật
@@ -104,7 +115,7 @@ Khi bật giọng AI, mỗi cảnh dài bằng lời đọc cộng thời gian n
 Tab Hoạt hình → "Tạo nhân vật…": chọn tên (tên này dùng trong kịch bản, ví dụ `Lan: Chào bạn!`), loài, màu da/lông, màu áo/bụng, màu tóc, giọng và cao độ.
 
 - **Người (nét vẽ tay)**: nửa người, phong cách minh hoạ, ráp từ bộ [Notionists](https://heyzoish.gumroad.com/l/notionists) của Zoish (giấy phép CC0, dùng thương mại không cần ghi nguồn; lấy qua [DiceBear](https://www.dicebear.com)). Chọn kiểu tóc, áo, tay (cầm điện thoại, chỉ tay...), mắt, lông mày, mũi, kính, râu. Nhân vật nhìn nghiêng nên app tự lật để hai người quay vào nhau.
-- **Slime, mèo, chó, thỏ, gấu, người hoạt hình, quái vật**: app tự vẽ, toàn thân, chọn kiểu mắt và phụ kiện (nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ). Ô "Mẫu linh vật" có 6 slime dựng sẵn; chọn một mẫu rồi đổi tên, màu, đồ tuỳ ý. Ô "Xem biểu cảm" cạnh khung xem trước cho xem từng biểu cảm. Khung bên phải xem trước nhân vật đang nói và chớp mắt; nút "Ngẫu nhiên" để thử nhanh.
+- **Slime, mèo, chó, thỏ, gấu, người hoạt hình, quái vật**: app tự vẽ, toàn thân, chọn kiểu mắt và tối đa ba phụ kiện cùng lúc (nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ, và đồ hoá trang: mắt ếch, vương miện công chúa, tóc dài, mũ phù thuỷ, áo choàng, râu). Ô "Mẫu linh vật" có 6 slime dựng sẵn; chọn một mẫu rồi đổi tên, màu, đồ tuỳ ý. Ô "Xem biểu cảm" cạnh khung xem trước cho xem từng biểu cảm. Khung bên phải xem trước nhân vật đang nói và chớp mắt; nút "Ngẫu nhiên" để thử nhanh.
 
 "Lưu nhân vật" ghi vào `<thư mục dàn nhân vật>/<tên>/` đủ `body.png`, `mouth_X..H.png`, `blink.png`, mắt liếc `look_l.png`/`look_r.png`, lớp biểu cảm (`body_vui.png`, `blink_gian.png`, `mouth_X_buon.png`...) và `nhanvat.json`, rồi tự chọn thư mục đó làm "Nhân vật nói". Tạo vài nhân vật vào cùng một thư mục là có ngay dàn nhân vật cho hội thoại. Các file là PNG thường nên bạn có thể mở bằng phần mềm vẽ để chỉnh thêm.
 
@@ -152,6 +163,7 @@ GitHub Actions (`.github/workflows/tests.yml`) chạy toàn bộ test trên Wind
 | `video_studio/notionists.py` | Ráp nhân vật nét vẽ tay từ `assets/notionists.json` (CC0, xuất bằng `tools/export_notionists.mjs`) |
 | `video_studio/gui/character_dialog.py` | Cửa sổ "Tạo nhân vật" |
 | `video_studio/lipsync.py` | Nhân vật nói khớp miệng: khẩu hình từ Rhubarb hoặc độ to, chớp mắt |
+| `video_studio/costume.py` | Hoá trang theo kịch bản: dòng `Tên = mô tả` tự tạo nhân vật |
 | `video_studio/acting.py` | Tự diễn theo lời thoại: gật, lắc, nghiêng đầu, suy nghĩ, nhấn nhá và phản ứng của người nghe |
 | `video_studio/gui/main_window.py` | Giao diện PySide6 |
 

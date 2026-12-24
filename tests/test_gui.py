@@ -302,3 +302,15 @@ def test_mascot_greeting_settings_round_trip(window):
     s.scene.outro, s.scene.auto_mood = "Tạm biệt!", True
     window.apply_settings(s)
     assert window.outro.text() == "Tạm biệt!" and window.auto_mood.isChecked()
+
+
+def test_character_dialog_multiple_accessories(window):
+    from video_studio import character_maker as cm
+    from video_studio.gui.character_dialog import CharacterDialog
+
+    dlg = CharacterDialog("", window)
+    spec = cm.CharacterSpec("Ếch", "slime", "#8BC34A", accessory="mat_ech+vuong_mien+ao_choang")
+    dlg.set_spec(spec)
+    assert dlg.spec().accessory == "mat_ech+vuong_mien+ao_choang"
+    dlg.accessories[1].setCurrentIndex(dlg.accessories[1].findData("mat_ech"))  # trùng món: chỉ tính một lần
+    assert dlg.spec().accessory == "mat_ech+ao_choang"
