@@ -674,19 +674,34 @@ def _chapter_ts(seconds: float) -> str:
     return f"{h}:{m:02d}:{sec:02d}" if h else f"{m:02d}:{sec:02d}"
 
 
-def chapters_text(scenes: list[Scene], starts: list[float]) -> str:
-    """Danh sách chương dán vào mô tả YouTube ("00:00 Mở đầu"...). Chương đầu luôn ở 00:00."""
+MIN_CHAPTER_SECONDS = 10  # theo hướng dẫn chương của YouTube (có thể đổi, nên kiểm tra lại)
+
+
+def chapters_text(scenes: list[Scene], starts: list[float], total: float | None = None) -> str:
+    """Danh sách chương dán vào mô tả YouTube ("00:00 Mở đầu"...). Chương đầu luôn ở 00:00.
+    `total`: độ dài cả video; có thì chương ngắn hơn 10 giây được gộp vào chương liền trước (chương
+    đầu thì gộp chương sau vào nó), vì YouTube bỏ qua cả danh sách nếu có chương quá ngắn."""
     marks = [(t, sc.chapter) for sc, t in zip(scenes, starts) if sc.chapter]
     if not marks:
         return ""
-    if int(marks[0][0]) > 0:
-        marks.insert(0, (0.0, "Mở đầu"))
+    # YouTube cần chương đầu ở 00:00 và mỗi chương dài từ 10 giây. Phần trước chương đầu (màn mở đầu
+    # của kênh, cảnh linh vật chào) ngắn hơn thế thì gộp vào chương đầu, không thành chương riêng.
+    if marks[0][0] >= MIN_CHAPTER_SECONDS:
+        marks.insert(0, (0.0, "Mở đầu" if marks[0][1] != "Mở đầu" else "Giới thiệu"))
     marks[0] = (0.0, marks[0][1])
+    if total is not None:
+        while len(marks) > 1:
+            ends = [t for t, _ in marks[1:]] + [total]
+            short = [i for i, ((t, _), e) in enumerate(zip(marks, ends)) if e - t < MIN_CHAPTER_SECONDS]
+            if not short:
+                break
+            del marks[max(short[0], 1)]  # chương ngắn gộp vào chương trước; chương đầu ngắn thì nuốt chương sau
     return "".join(f"{_chapter_ts(t)} {title}\n" for t, title in marks)
 
 
-def write_chapters(scenes: list[Scene], starts: list[float], video: Path) -> Path | None:
-    text = chapters_text(scenes, starts)
+def write_chapters(scenes: list[Scene], starts: list[float], video: Path, total: float | None = None
+                   ) -> Path | None:
+    text = chapters_text(scenes, starts, total)
     if not text:
         return None
     path = video.with_name(video.stem + "_chuong.txt")
@@ -1007,7 +1022,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                                voice_index=0 if use_tts else None, bubbles=bubbles, bumpers=bumpers)
         shutil.move(str(tmp_out), out_path)
         write_srt(settings, cues, out_path, bumpers.intro_duration)
-        write_chapters(scenes, [x + bumpers.intro_duration for x in starts], out_path)
+        write_chapters(scenes, [x + bumpers.intro_duration for x in starts], out_path, probe(out_path).duration)
         if sc.thumbnail:
             progress(0.98, "Tạo ảnh bìa")
             try:

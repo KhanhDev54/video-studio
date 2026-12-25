@@ -160,3 +160,10 @@ def test_job_line_names_the_file_and_hides_count_when_silence_cut(tmp_path):
     b = q.add("cut", s, tmp_path, "noi", clips=["a.mp4"], count=3)
     assert a.describe().endswith("Cây chà sàn (chasan) ×3")
     assert b.describe().endswith("Cây chà sàn (noi)")
+
+
+def test_scene_job_label_drops_speaker_name(tmp_path):
+    from video_studio.render_queue import job_label
+    s = RenderSettings()
+    s.scene.script = "Mèo = mèo cam\n\n# Mở đầu\n[nền: lớp học]\nKể: Ở lớp học nọ, có Mèo và Chó."
+    assert job_label(s, "scenes", "v") == "Ở lớp học nọ, có Mèo và Chó."

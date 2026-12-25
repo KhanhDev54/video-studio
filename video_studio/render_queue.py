@@ -130,6 +130,9 @@ def job_label(settings: RenderSettings, kind: str, base: str) -> str:
         for line in settings.scene.script.splitlines():
             line = line.strip()
             if line and not line.startswith(("[", "#")) and "=" not in line:
+                head, sep, rest = line.partition(":")
+                if sep and rest.strip() and len(head.split()) <= 4:  # "Kể: ...", "Mèo (vui): ..." -> bỏ tên
+                    line = rest.strip()
                 return line[:60]
     return base
 
