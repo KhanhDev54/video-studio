@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import captions, silence, timeline, transcribe, voice
+from . import branding, captions, silence, timeline, transcribe, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
 from .settings import RenderSettings, validate
@@ -122,10 +122,13 @@ def _render_segment(ffmpeg: str, seg: Segment, has_audio: bool, settings: Render
 def finish_video(ffmpeg: str, work: Path, parts: list[Path], duration: float, cues: list[captions.Cue],
                  settings: RenderSettings, base_volume: float, extra_audio: list[tuple[Path, float]],
                  cancel: threading.Event | None, voice_index: int | None = None,
-                 bubbles: list[captions.Bubble] = ()) -> Path:
+                 bubbles: list[captions.Bubble] = (), bumpers: branding.Bumpers | None = None) -> Path:
     """Nối các đoạn (cùng codec) trong `work`, vẽ tiêu đề + phụ đề, trộn âm thanh của đoạn
     (âm lượng base_volume) với các track thêm và nhạc nền. `voice_index` là vị trí track lời đọc
-    (0 = âm thanh của đoạn, 1.. = extra_audio) để hạ nhạc nền khi có lời. Trả về file trong `work`."""
+    (0 = âm thanh của đoạn, 1.. = extra_audio) để hạ nhạc nền khi có lời. Trả về file trong `work`.
+
+    Có logo (settings.brand) thì đặt logo ở góc phần chính; `bumpers` (branding.make_bumpers) được
+    nối vào hai đầu sau khi vẽ chữ, nên mốc của `cues`/`bubbles` vẫn tính từ đầu phần chính."""
     (work / "list.txt").write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
     _run([ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "list.txt",
           "-c", "copy", "base.mp4"], cancel, cwd=work)
@@ -157,21 +160,59 @@ def finish_video(ffmpeg: str, work: Path, parts: list[Path], duration: float, cu
             mix.append(f"[{n}:a]volume={a.music_volume}[a{n}]")
         labels.append(f"[a{n}]")
     audio = mix + [f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[am]"]
+    total = duration
+    ends: dict[str, int] = {}  # "intro"/"outro" -> chỉ số đầu vào của đoạn mở đầu/kết thúc
+    if bumpers is not None and bumpers.any:
+        # Phần chính cắt đúng `duration`, rồi nối đoạn mở đầu/kết thúc (cùng khung, fps, âm thanh)
+        audio[-1] = audio[-1].replace("[am]", "[amain]")
+        audio.append(f"[amain]aresample={branding.SAMPLE_RATE},aformat=channel_layouts=stereo,"
+                     f"apad,atrim=duration={duration:.3f},asetpts=PTS-STARTPTS[amt]")
+        seq = []
+        for which, path, length in (("intro", bumpers.intro, bumpers.intro_duration), ("main", None, 0.0),
+                                    ("outro", bumpers.outro, bumpers.outro_duration)):
+            if which == "main":
+                seq.append("[amt]")
+            elif path is not None:
+                ends[which] = _input_count(inputs)
+                inputs += ["-i", str(Path(path).resolve())]
+                seq.append(f"[{ends[which]}:a]")
+                total += length
+        audio.append(f"{''.join(seq)}concat=n={len(seq)}:v=0:a=1[am]")
     level = ""
     if a.loudness:
-        measured = _measure_loudness(ffmpeg, work, inputs, audio, duration, a.loudness_target, cancel)
+        measured = _measure_loudness(ffmpeg, work, inputs, audio, total, a.loudness_target, cancel)
         if measured is not None:
             level = (f"loudnorm=I={a.loudness_target}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
                      f":measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
                      f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
                      f":offset={measured['target_offset']}:linear=true,aresample=48000,")
-    graph = ";".join(["[0:v]subtitles=captions.ass[v]"] + audio + [f"[am]{level}anull[a]"])
+    video = ["[0:v]null[main]"]
+    b = settings.brand
+    if b.logo.strip() and b.watermark:
+        n_in = _input_count(inputs)
+        inputs += ["-f", "image2", "-pattern_type", "none", "-i", str(Path(b.logo).resolve())]
+        video.append(branding.watermark_filter(settings, n_in))
+        video.append("[wm]subtitles=captions.ass[vs]")
+    else:
+        video.append("[main]subtitles=captions.ass[vs]")
+    if ends:
+        video.append(f"[vs]trim=duration={duration:.3f},setpts=PTS-STARTPTS[vt]")
+        seq = ([f"[{ends['intro']}:v]"] if "intro" in ends else []) + ["[vt]"] + \
+              ([f"[{ends['outro']}:v]"] if "outro" in ends else [])
+        video.append(f"{''.join(seq)}concat=n={len(seq)}:v=1:a=0[v]")
+    else:
+        video[-1] = video[-1].replace("[vs]", "[v]")
+    graph = ";".join(video + audio + [f"[am]{level}anull[a]"])
     out = work / "final.mp4"
     _run([ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph,
-          "-map", "[v]", "-map", "[a]", "-t", f"{duration:.3f}",
+          "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
           "-c:v", "libx264", "-preset", o.preset, "-crf", str(o.crf),
           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cancel, cwd=work)
     return out
+
+
+def _input_count(inputs: list[str]) -> int:
+    return sum(1 for x in inputs if x == "-i")
 
 
 TRUE_PEAK = -1.5  # dBTP, chừa khoảng cho bộ mã hoá AAC
@@ -199,11 +240,13 @@ def _measure_loudness(ffmpeg: str, work: Path, inputs: list[str], audio_graph: l
     return m
 
 
-def write_srt(settings: RenderSettings, cues: list[captions.Cue], video: Path) -> Path | None:
+def write_srt(settings: RenderSettings, cues: list[captions.Cue], video: Path, offset: float = 0.0
+              ) -> Path | None:
+    """`offset`: độ dài đoạn mở đầu của kênh, để mốc phụ đề khớp video đã nối đoạn mở đầu."""
     if not (settings.subtitle.export_srt and cues):
         return None
     srt = video.with_suffix(".srt")
-    srt.write_text(captions.build_srt(cues), encoding="utf-8")
+    srt.write_text(captions.build_srt(branding.shift_cues(cues, offset)), encoding="utf-8")
     return srt
 
 
@@ -232,6 +275,7 @@ def check_inputs(settings: RenderSettings) -> None:
     music = settings.audio.music_path.strip()
     if music and not Path(music).is_file():
         raise ValueError(f"Không tìm thấy file nhạc nền {music}")
+    branding.check_inputs(settings)
 
 
 def _keeps_speech(settings: RenderSettings) -> bool:
@@ -301,12 +345,13 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
         progress(0.82, "Nối đoạn")
         a = settings.audio
         extra = [(voice_track.path, settings.voice.volume)] if voice_track is not None else []
+        bumpers = branding.make_bumpers(ffmpeg, settings, work, cancel)
         progress(0.88, "Chèn chữ và trộn âm thanh")
         tmp_out = finish_video(ffmpeg, work, parts, duration, cues, settings,
                                a.original_volume if a.keep_original else 0, extra, cancel,
-                               voice_index=1 if voice_track is not None else None)
+                               voice_index=1 if voice_track is not None else None, bumpers=bumpers)
         shutil.move(str(tmp_out), out_path)
-        write_srt(settings, cues, out_path)
+        write_srt(settings, cues, out_path, bumpers.intro_duration)
         if settings.cut.export_timeline:
             o = settings.output
             timeline.write_timeline(segments, infos, o.fps, o.width, o.height, out_path)

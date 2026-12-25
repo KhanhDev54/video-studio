@@ -314,3 +314,18 @@ def test_character_dialog_multiple_accessories(window):
     assert dlg.spec().accessory == "mat_ech+vuong_mien+ao_choang"
     dlg.accessories[1].setCurrentIndex(dlg.accessories[1].findData("mat_ech"))  # trùng món: chỉ tính một lần
     assert dlg.spec().accessory == "mat_ech+ao_choang"
+
+
+def test_brand_settings_roundtrip(window):
+    from video_studio.settings import RenderSettings
+    s = RenderSettings()
+    b = s.brand
+    b.channel_name, b.logo, b.watermark = "Truyện Slime", "D:/Kênh/logo.png", False
+    b.logo_corner, b.logo_size, b.logo_opacity, b.logo_on_thumbnail = "bottom-left", 0.2, 0.5, False
+    b.intro, b.intro_file, b.intro_seconds = "file", "D:/Kênh/mở đầu.mp4", 3.0
+    b.outro, b.outro_seconds, b.outro_text = "card", 8.0, "Hẹn gặp lại!"
+    b.card_color, b.chime = "#223344", False
+    window.apply_settings(s)
+    assert window.collect_settings() == s
+    assert window.intro_file.isEnabled() and not window.outro_file.isEnabled()
+    assert window.outro_text.isEnabled() and not window.logo_corner.isEnabled()

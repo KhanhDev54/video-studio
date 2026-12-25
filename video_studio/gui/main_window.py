@@ -492,6 +492,73 @@ class MainWindow(QMainWindow):
         f.addRow(scene_btns)
         tabs.addTab(t, "Hoạt hình")
 
+        # Kênh: logo, đoạn mở đầu và kết thúc giống nhau ở mọi video
+        t = QWidget()
+        f = QFormLayout(t)
+
+        def file_row(edit: QLineEdit, slot) -> QHBoxLayout:
+            row = QHBoxLayout()
+            pick = QPushButton("…")
+            pick.setFixedWidth(32)
+            pick.clicked.connect(slot)
+            row.addWidget(edit)
+            row.addWidget(pick)
+            return row
+
+        self.channel_name = QLineEdit()
+        self.channel_name.setPlaceholderText("vd. Truyện Cổ Tích Slime")
+        self.logo_path = QLineEdit()
+        self.logo_path.setPlaceholderText("Logo kênh (PNG nền trong suốt là đẹp nhất)")
+        self.watermark = QCheckBox("Logo nhỏ ở góc suốt video")
+        self.logo_corner = QComboBox()
+        for label, key in (("Trên trái", "top-left"), ("Trên phải", "top-right"),
+                           ("Dưới trái", "bottom-left"), ("Dưới phải", "bottom-right")):
+            self.logo_corner.addItem(label, key)
+        self.logo_size = _spin(0.03, 0.6, 0.14, 0.01, 2)
+        self.logo_size.setToolTip("Chiều rộng logo so với cạnh ngắn của khung hình")
+        self.logo_opacity = _spin(0, 1, 0.85, 0.05, 2)
+        self.logo_thumb = QCheckBox("Thêm logo vào ảnh bìa")
+        self.intro_mode = QComboBox()
+        self.outro_mode = QComboBox()
+        for box, card in ((self.intro_mode, "Tự tạo: logo + tên kênh"),
+                          (self.outro_mode, "Tự tạo: logo + tên kênh + nút đăng ký")):
+            box.addItem("Không có", "none")
+            box.addItem(card, "card")
+            box.addItem("File video/ảnh của bạn", "file")
+        self.intro_file = QLineEdit()
+        self.intro_file.setPlaceholderText("Video hoặc ảnh mở đầu (khi chọn “File”)")
+        self.outro_file = QLineEdit()
+        self.outro_file.setPlaceholderText("Video hoặc ảnh kết thúc (khi chọn “File”)")
+        self.intro_seconds = _spin(0.5, 30, 2.5, 0.5)
+        self.outro_seconds = _spin(0.5, 30, 5, 0.5)
+        self.outro_text = QLineEdit()
+        self.card_color = ColorButton("#1B1B2F")
+        self.chime = QCheckBox("Tiếng “ting” khi logo hiện ra")
+        f.addRow("Tên kênh", self.channel_name)
+        f.addRow("Logo", file_row(self.logo_path, self._pick_logo))
+        f.addRow(self.watermark)
+        f.addRow("Góc đặt logo", self.logo_corner)
+        f.addRow("Cỡ logo", self.logo_size)
+        f.addRow("Độ rõ logo", self.logo_opacity)
+        f.addRow(self.logo_thumb)
+        f.addRow("Mở đầu", self.intro_mode)
+        f.addRow("File mở đầu", file_row(self.intro_file, lambda: self._pick_bumper(self.intro_file)))
+        f.addRow("Giây mở đầu (tự tạo/ảnh)", self.intro_seconds)
+        f.addRow("Kết thúc", self.outro_mode)
+        f.addRow("File kết thúc", file_row(self.outro_file, lambda: self._pick_bumper(self.outro_file)))
+        f.addRow("Giây kết thúc (tự tạo/ảnh)", self.outro_seconds)
+        f.addRow("Lời nhắc màn kết", self.outro_text)
+        f.addRow("Màu nền màn tự tạo", self.card_color)
+        f.addRow(self.chime)
+        note = QLabel("Áp dụng cho cả video cắt ghép và hoạt hình. Lưu thành preset để mọi video\n"
+                      "trên kênh giống nhau. Màn kết nên dài từ 5 giây nếu muốn gắn màn hình kết thúc YouTube.")
+        note.setWordWrap(True)
+        f.addRow(note)
+        self.intro_mode.currentIndexChanged.connect(self._update_brand)
+        self.outro_mode.currentIndexChanged.connect(self._update_brand)
+        self.watermark.toggled.connect(self._update_brand)
+        tabs.addTab(t, "Kênh")
+
         # Preset
         t = QWidget()
         f = QFormLayout(t)
@@ -581,6 +648,23 @@ class MainWindow(QMainWindow):
         s.scene.also_shorts = self.also_shorts.isChecked()
         s.scene.thumbnail = self.thumb_on.isChecked()
         s.scene.thumbnail_text = self.thumb_text.text()
+        b = s.brand
+        b.channel_name = self.channel_name.text().strip()
+        b.logo = self.logo_path.text().strip()
+        b.watermark = self.watermark.isChecked()
+        b.logo_corner = self.logo_corner.currentData()
+        b.logo_size = self.logo_size.value()
+        b.logo_opacity = self.logo_opacity.value()
+        b.logo_on_thumbnail = self.logo_thumb.isChecked()
+        b.intro = self.intro_mode.currentData()
+        b.intro_file = self.intro_file.text().strip()
+        b.intro_seconds = self.intro_seconds.value()
+        b.outro = self.outro_mode.currentData()
+        b.outro_file = self.outro_file.text().strip()
+        b.outro_seconds = self.outro_seconds.value()
+        b.outro_text = self.outro_text.text().strip()
+        b.card_color = self.card_color.color
+        b.chime = self.chime.isChecked()
         return s
 
     def apply_settings(self, s: RenderSettings) -> None:
@@ -659,6 +743,24 @@ class MainWindow(QMainWindow):
         self.also_shorts.setChecked(s.scene.also_shorts)
         self.thumb_on.setChecked(s.scene.thumbnail)
         self.thumb_text.setText(s.scene.thumbnail_text)
+        b = s.brand
+        self.channel_name.setText(b.channel_name)
+        self.logo_path.setText(b.logo)
+        self.watermark.setChecked(b.watermark)
+        self.logo_corner.setCurrentIndex(max(self.logo_corner.findData(b.logo_corner), 0))
+        self.logo_size.setValue(b.logo_size)
+        self.logo_opacity.setValue(b.logo_opacity)
+        self.logo_thumb.setChecked(b.logo_on_thumbnail)
+        self.intro_mode.setCurrentIndex(max(self.intro_mode.findData(b.intro), 0))
+        self.intro_file.setText(b.intro_file)
+        self.intro_seconds.setValue(b.intro_seconds)
+        self.outro_mode.setCurrentIndex(max(self.outro_mode.findData(b.outro), 0))
+        self.outro_file.setText(b.outro_file)
+        self.outro_seconds.setValue(b.outro_seconds)
+        self.outro_text.setText(b.outro_text)
+        self.card_color.set_color(b.card_color)
+        self.chime.setChecked(b.chime)
+        self._update_brand()
 
     # ---------- hành động ----------
     def clips(self) -> list[str]:
@@ -697,6 +799,30 @@ class MainWindow(QMainWindow):
         f, _ = QFileDialog.getOpenFileName(self, "Chọn file phụ đề đã sửa", self.out_dir.text(), "Phụ đề (*.srt)")
         if f:
             self.srt_file.setText(f)
+
+    def _pick_logo(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Chọn logo kênh", "", "Ảnh (*.png *.jpg *.jpeg *.webp)")
+        if f:
+            self.logo_path.setText(f)
+
+    def _pick_bumper(self, edit: QLineEdit):
+        exts = " ".join(f"*{e}" for e in sorted(VIDEO_EXTS | {".png", ".jpg", ".jpeg", ".webp"}))
+        f, _ = QFileDialog.getOpenFileName(self, "Chọn video hoặc ảnh", "", f"Video/ảnh ({exts})")
+        if f:
+            edit.setText(f)
+
+    def _update_brand(self, *_):
+        """Chỉ bật các ô có tác dụng với lựa chọn mở đầu/kết thúc hiện tại."""
+        intro, outro = self.intro_mode.currentData(), self.outro_mode.currentData()
+        self.intro_file.setEnabled(intro == "file")
+        self.outro_file.setEnabled(outro == "file")
+        self.intro_seconds.setEnabled(intro != "none")
+        self.outro_seconds.setEnabled(outro != "none")
+        self.outro_text.setEnabled(outro == "card")
+        self.card_color.setEnabled("card" in (intro, outro))
+        self.chime.setEnabled("card" in (intro, outro))
+        for w in (self.logo_corner, self.logo_size, self.logo_opacity):
+            w.setEnabled(self.watermark.isChecked())
 
     def _pick_music(self):
         f, _ = QFileDialog.getOpenFileName(self, "Chọn nhạc nền", "", "Audio (*.mp3 *.m4a *.wav *.aac *.ogg)")

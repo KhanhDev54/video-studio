@@ -113,6 +113,28 @@ class SceneSettings:
 
 
 @dataclass
+class BrandSettings:
+    """Nhận diện kênh: logo ở góc khung hình, đoạn mở đầu và kết thúc giống nhau ở mọi video.
+    Áp dụng cho cả video cắt ghép lẫn video hoạt hình; lưu vào preset để video nào cũng như nhau."""
+    channel_name: str = ""  # tên kênh hiện trên màn mở đầu/kết thúc tự tạo
+    logo: str = ""  # file logo (PNG nền trong suốt là đẹp nhất; JPG cũng được)
+    watermark: bool = True  # logo nhỏ ở góc suốt phần nội dung chính
+    logo_corner: str = "top-left"  # top-left, top-right, bottom-left, bottom-right
+    logo_size: float = 0.14  # chiều rộng logo góc so với cạnh ngắn của khung hình
+    logo_opacity: float = 0.85
+    intro: str = "none"  # "none", "card" (tự tạo: logo + tên kênh) hoặc "file" (video/ảnh của bạn)
+    intro_file: str = ""
+    intro_seconds: float = 2.5  # độ dài màn mở đầu tự tạo (hoặc ảnh), giây
+    outro: str = "none"  # "none", "card" (màn kết: logo + tên kênh + lời nhắc) hoặc "file"
+    outro_file: str = ""
+    outro_seconds: float = 5.0
+    outro_text: str = "Đăng ký kênh để xem tập mới nhé!"
+    card_color: str = "#1B1B2F"  # màu nền màn mở đầu/kết thúc tự tạo
+    chime: bool = True  # tiếng "ting" nhẹ khi logo hiện ra trên màn tự tạo
+    logo_on_thumbnail: bool = True  # thêm logo vào góc ảnh bìa
+
+
+@dataclass
 class RenderSettings:
     cut: CutSettings = field(default_factory=CutSettings)
     output: OutputSettings = field(default_factory=OutputSettings)
@@ -121,6 +143,7 @@ class RenderSettings:
     voice: VoiceSettings = field(default_factory=VoiceSettings)
     audio: AudioSettings = field(default_factory=AudioSettings)
     scene: SceneSettings = field(default_factory=SceneSettings)
+    brand: BrandSettings = field(default_factory=BrandSettings)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -179,6 +202,8 @@ def _build(cls, data: dict[str, Any], prefix: str = ""):
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 _RATE = re.compile(r"[+-]\d{1,3}%")
 _PITCH = re.compile(r"[+-]\d{1,4}Hz")
+LOGO_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
+BUMPER_MODES = ("none", "card", "file")
 X264_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
 
 
@@ -209,6 +234,15 @@ def validate(s: "RenderSettings") -> None:
     need(sc.character_side in ("left", "center", "right"), "scene.character_side", sc.character_side)
     need(sc.lipsync in ("auto", "rhubarb", "loudness"), "scene.lipsync", sc.lipsync)
     need(sc.camera in ("fixed", "closeup"), "scene.camera", sc.camera)
+    b = s.brand
+    need(b.logo_corner in LOGO_CORNERS, "brand.logo_corner", b.logo_corner)
+    need(0.03 <= b.logo_size <= 0.6, "brand.logo_size", b.logo_size)
+    need(0 <= b.logo_opacity <= 1, "brand.logo_opacity", b.logo_opacity)
+    need(b.intro in BUMPER_MODES, "brand.intro", b.intro)
+    need(b.outro in BUMPER_MODES, "brand.outro", b.outro)
+    need(0.5 <= b.intro_seconds <= 30, "brand.intro_seconds", b.intro_seconds)
+    need(0.5 <= b.outro_seconds <= 30, "brand.outro_seconds", b.outro_seconds)
+    need(bool(_COLOR.fullmatch(b.card_color)), "brand.card_color", b.card_color)
 
 
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
