@@ -138,3 +138,14 @@ def test_label_prefers_title_then_first_line():
     s.title.text = "Hoàng tử ếch"
     assert render_queue.job_label(s, "scenes", "video") == "Hoàng tử ếch"
     assert render_queue.job_label(RenderSettings(), "cut", "gia_dung") == "gia_dung"
+
+
+def test_shorts_copy_gets_portrait_caption_margins(tmp_path):
+    from video_studio.render_queue import scene_outputs
+    s = RenderSettings()
+    s.output.width, s.output.height = 1920, 1080
+    s.title.margin_v, s.subtitle.margin_v = 60, 70  # mặc định của khung ngang
+    s.scene.also_shorts = True
+    (main, _), (shorts, _) = scene_outputs(s, tmp_path, "v")
+    assert (main.title.margin_v, main.subtitle.margin_v) == (60, 70)
+    assert (shorts.title.margin_v, shorts.subtitle.margin_v) == (220, 300)

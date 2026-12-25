@@ -21,16 +21,23 @@ class Cue:
 
 
 def group_words(words: list[Cue], max_words: int) -> list[Cue]:
-    """Gộp các mốc từng-từ thành dòng phụ đề, ngắt ở dấu câu hoặc khi đủ max_words."""
-    lines: list[Cue] = []
-    buf: list[Cue] = []
+    """Gộp các mốc từng-từ thành dòng phụ đề, ngắt ở dấu câu hoặc khi đủ max_words.
+    Vế câu dài hơn max_words được chia thành các dòng dài gần bằng nhau, để không còn một hai từ
+    đứng lẻ cuối vế (vd. "rồi!" hiện một mình chưa tới 0,2 giây, không kịp đọc)."""
+    phrases: list[list[Cue]] = [[]]
     for w in words:
-        buf.append(w)
-        if len(buf) >= max_words or re.search(r"[.!?,;:…]$", w.text):
-            lines.append(Cue(buf[0].start, buf[-1].end, " ".join(x.text for x in buf)))
-            buf = []
-    if buf:
-        lines.append(Cue(buf[0].start, buf[-1].end, " ".join(x.text for x in buf)))
+        phrases[-1].append(w)
+        if re.search(r"[.!?,;:…]$", w.text):
+            phrases.append([])
+    lines: list[Cue] = []
+    for phrase in phrases:
+        count = -(-len(phrase) // max_words)  # số dòng ít nhất
+        chunks, i = [], 0
+        for k in range(count):
+            n = len(phrase) // count + (k < len(phrase) % count)  # dòng đầu dài hơn khi chia lẻ
+            chunks.append(phrase[i:i + n])
+            i += n
+        lines += [Cue(c[0].start, c[-1].end, " ".join(x.text for x in c)) for c in chunks]
     return lines
 
 

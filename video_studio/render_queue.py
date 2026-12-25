@@ -17,7 +17,7 @@ from typing import Callable
 
 from .pipeline import Cancelled, render_batch
 from .scenes import render_scenes
-from .settings import RenderSettings
+from .settings import RenderSettings, margins_for
 
 QUEUE_FILE = Path.home() / ".video_studio" / "queue.json"
 KINDS = ("scenes", "cut")
@@ -44,6 +44,7 @@ def scene_outputs(settings: RenderSettings, out_dir: str | Path, base: str
     jobs = [(settings, out)]
     if settings.scene.also_shorts and settings.output.width >= settings.output.height:
         shorts = RenderSettings.from_dict(settings.to_dict())
+        margins_for(shorts, 1080, 1920)  # phụ đề chừa chỗ cho nút của Shorts như khi dựng thẳng 9:16
         shorts.output.width, shorts.output.height = 1080, 1920
         jobs.append((shorts, out.with_name(out.stem + "_shorts.mp4")))
     return jobs

@@ -65,8 +65,8 @@ def test_plan_is_deterministic_per_seed():
 def test_group_words_breaks_on_punctuation_and_length():
     words = [captions.Cue(i, i + 1, w) for i, w in enumerate("Sạch bong, không cần cúi người lau nhà".split())]
     lines = captions.group_words(words, max_words=4)
-    assert [l.text for l in lines] == ["Sạch bong,", "không cần cúi người", "lau nhà"]
-    assert lines[1].start == 2 and lines[1].end == 6
+    assert [l.text for l in lines] == ["Sạch bong,", "không cần cúi", "người lau nhà"]
+    assert lines[1].start == 2 and lines[1].end == 5
 
 
 def test_ass_contains_title_and_escapes_braces():
@@ -217,3 +217,9 @@ def test_batch_with_silence_removal_renders_once(clips, tmp_path):
     s.cut.remove_silence = True
     outs = render_batch(clips, s, tmp_path / "batch", 3, base_name="sp")
     assert [p.name for p in outs] == ["sp_01.mp4"]
+
+
+def test_group_words_leaves_no_single_word_at_end_of_phrase():
+    words = [captions.Cue(i, i + 1, w) for i, w in enumerate("Tôi sẽ lặn xuống lấy giúp nàng. Vâng!".split())]
+    lines = captions.group_words(words, max_words=6)
+    assert [l.text for l in lines] == ["Tôi sẽ lặn xuống", "lấy giúp nàng.", "Vâng!"]

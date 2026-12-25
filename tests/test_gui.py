@@ -413,3 +413,14 @@ def test_preview_sample_text_is_short():
     out = sample_text(long)
     assert out.endswith(".") and len(out) <= 200
     assert sample_text("  Xin   chào ") == "Xin chào"
+
+
+def test_switching_to_landscape_moves_default_caption_margins(window):
+    window.scene_ratio.setCurrentIndex(window.scene_ratio.findData("1920x1080"))  # chọn ở tab Hoạt hình
+    s = window.collect_settings()
+    assert (s.output.width, s.output.height) == (1920, 1080)
+    assert (s.title.margin_v, s.subtitle.margin_v) == (60, 70)
+    window.sub_margin.setValue(150)  # lề tự chỉnh thì giữ nguyên khi đổi khung
+    window.ratio.setCurrentIndex(window.ratio.findData("1080x1920"))
+    assert window.scene_ratio.currentData() == "1080x1920"
+    assert (window.title_margin.value(), window.sub_margin.value()) == (60, 150)
