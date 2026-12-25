@@ -376,9 +376,27 @@ def _draw_slime_sticker(p: QPainter, s: CharacterSpec):
     _ellipse(p, 255, 340, 18, 18, QColor(255, 255, 255, 230), outline=None)
 
 
+_SPLIT = False  # đang vẽ lớp cho khung động: váy và lọn tóc tách ra lớp riêng (xem rig_layers)
+LOCK_PIVOTS = {-1: (130, 255), 1: (470, 255)}  # gốc lọn tóc (toạ độ mặt), lọn xoay quanh đây
+DRESS_PIVOT = (300, 672)  # eo váy (toạ độ khung): váy lắc và xoè quanh đây
+
+
+def _draw_lock(p: QPainter, s: CharacterSpec, sx: int):
+    """Lọn tóc gợn sóng rủ trước vai (sx = -1 bên trái, 1 bên phải)."""
+    hair = QColor(s.hair)
+    _style(p, _shade(hair, 92, 300), hair.darker(140) if _LOOK != "classic" else "auto")
+    x = lambda v: 300 + sx * (v - 300)  # noqa: E731
+    lock = QPainterPath(QPointF(x(110), 250))
+    lock.cubicTo(QPointF(x(70), 330), QPointF(x(120), 400), QPointF(x(85), 470))
+    lock.cubicTo(QPointF(x(70), 510), QPointF(x(95), 540), QPointF(x(120), 520))
+    lock.cubicTo(QPointF(x(150), 470), QPointF(x(115), 380), QPointF(x(150), 300))
+    lock.closeSubpath()
+    p.drawPath(lock)
+
+
 def _draw_dress(p: QPainter, s: CharacterSpec):
     """Váy xoè (món "vay") phủ nửa dưới thân slime, viền bèo và chuỗi ngọc; vẽ trước tay."""
-    if "vay" not in accessory_items(s) or s.kind != "slime":
+    if "vay" not in accessory_items(s) or s.kind != "slime" or _SPLIT:
         return
     col = QColor(s.accent if s.accent.upper() not in ("#FFFFFF", "#FFF") else "#F8BBD0")
     skirt = QPainterPath(QPointF(102, 680))
@@ -867,14 +885,9 @@ def _draw_item(p: QPainter, s: CharacterSpec, item: str):
         fringe.cubicTo(QPointF(130, 240), QPointF(115, 270), QPointF(105, 300))
         _style(p, _shade(hair, 92, 300), hair.darker(140) if _LOOK != "classic" else "auto")
         p.drawPath(fringe)
-        for sx in (-1, 1):  # lọn tóc rủ trước vai
-            x = lambda v: 300 + sx * (v - 300)  # noqa: E731
-            lock = QPainterPath(QPointF(x(110), 250))
-            lock.cubicTo(QPointF(x(70), 330), QPointF(x(120), 400), QPointF(x(85), 470))
-            lock.cubicTo(QPointF(x(70), 510), QPointF(x(95), 540), QPointF(x(120), 520))
-            lock.cubicTo(QPointF(x(150), 470), QPointF(x(115), 380), QPointF(x(150), 300))
-            lock.closeSubpath()
-            p.drawPath(lock)
+        if not _SPLIT:  # khung động vẽ lọn tóc ở lớp riêng để lọn tóc đung đưa
+            for sx in (-1, 1):
+                _draw_lock(p, s, sx)
         if _LOOK == "soft":  # sợi tóc
             _style(p, None, QColor(hair).darker(122), 3)
             for x0, c1, x1 in ((180, 150, 160), (230, 200, 215), (300, 270, 290), (360, 400, 380), (420, 450, 440)):
@@ -928,6 +941,10 @@ def draw_body(s: CharacterSpec, mood: str | None = None, part: str = "all") -> Q
     p.translate(0, face_offset(s))
     if part == "top":
         _draw_accessory(p, s, "top")
+        p.end()
+        return img
+    if part in ("lock_l", "lock_r"):
+        _draw_lock(p, s, -1 if part == "lock_l" else 1)
         p.end()
         return img
     _draw_head(p, s)
@@ -1087,14 +1104,29 @@ def draw_arm(s: CharacterSpec, side: int) -> QImage:
 
 def rig_layers(s: CharacterSpec) -> dict[str, QImage]:
     """Lớp tách rời cho khung động (lipsync.Rig): thân không tay, hai tay, mặt từng biểu cảm."""
+    global _SPLIT
     split = has_top(s)
     face = "face_only" if split else "face"
-    out = {"rig_base": draw_body(s, None, "base"), "rig_face": draw_body(s, None, face),
-           "arm_l": draw_arm(s, 0), "arm_r": draw_arm(s, 1)}
-    for mood in EMOTIONS:
-        out[f"rig_face_{mood}"] = draw_body(s, mood, face)
+    items = accessory_items(s)
+    _SPLIT = True
+    try:
+        out = {"rig_base": draw_body(s, None, "base"), "rig_face": draw_body(s, None, face),
+               "arm_l": draw_arm(s, 0), "arm_r": draw_arm(s, 1)}
+        for mood in EMOTIONS:
+            out[f"rig_face_{mood}"] = draw_body(s, mood, face)
+    finally:
+        _SPLIT = False
     if split:
         out["rig_top"] = draw_body(s, None, "top")
+    if "toc_xoan" in items:
+        out["rig_lock_l"] = draw_body(s, None, "lock_l")
+        out["rig_lock_r"] = draw_body(s, None, "lock_r")
+    if "vay" in items and s.kind == "slime":
+        img, p = _canvas()
+        _use(s)
+        _draw_dress(p, s)
+        p.end()
+        out["rig_skirt"] = img
     return out
 
 
@@ -1108,6 +1140,16 @@ def rig_config(s: CharacterSpec) -> dict:
            "poses": {k: list(v) for k, v in POSES.items() if k is not None}}
     if has_top(s):
         cfg["top"] = [TOP_PIVOT[0], TOP_PIVOT[1] + face_offset(s)]
+    items = accessory_items(s)
+    swing = []  # lớp đung đưa: váy (lắc và xoè dưới tay), lọn tóc (xoay quanh gốc, trên mặt)
+    if "vay" in items and s.kind == "slime":
+        swing.append({"file": "rig_skirt.png", "pivot": list(DRESS_PIVOT), "kind": "skirt"})
+    if "toc_xoan" in items:
+        for side, name in ((-1, "rig_lock_l.png"), (1, "rig_lock_r.png")):
+            px, py = LOCK_PIVOTS[side]
+            swing.append({"file": name, "pivot": [px, py + face_offset(s)], "kind": "lock"})
+    if swing:
+        cfg["swing"] = swing
     return cfg
 
 
