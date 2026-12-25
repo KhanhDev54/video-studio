@@ -457,3 +457,20 @@ def test_old_landscape_preset_gets_landscape_caption_margins(window):
     window._load_preset()
     assert (window.title_margin.value(), window.sub_margin.value()) == (60, 70)
     assert "khung hình này" in window.status.text()
+
+
+def test_written_story_title_goes_to_thumbnail_text(window, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from video_studio.gui import story_dialog
+
+    def fake_exec(dlg):
+        dlg.idea.setText("Lan và Minh làm bánh trong bếp")
+        dlg._write()
+        return QDialog.Accepted
+
+    monkeypatch.setattr(story_dialog.StoryDialog, "exec", fake_exec)
+    window.scene_script.setPlainText("")
+    window._write_story()
+    assert "Lan:" in window.scene_script.toPlainText() or "Lan (" in window.scene_script.toPlainText()
+    assert window.thumb_text.text() and window.thumb_text.text() == window.collect_settings().scene.thumbnail_text
