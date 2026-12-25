@@ -24,7 +24,7 @@ from ..pipeline import Cancelled, render_batch, render_one
 from .. import render_queue
 from .. import transcribe
 from ..scenes import check_script, preflight, render_scenes
-from ..settings import RATIO_MARGINS, PresetStore, RenderSettings
+from ..settings import RATIO_MARGINS, PresetStore, RenderSettings, fix_portrait_margins
 from .. import offline_tts
 from ..voice import VIETNAMESE_VOICES
 from .voice_preview import VoicePreviewButton
@@ -966,8 +966,10 @@ class MainWindow(QMainWindow):
             except (OSError, ValueError, TypeError) as e:  # file preset hỏng / sửa tay sai
                 QMessageBox.warning(self, "Preset", f"Không mở được preset “{name}”: {e}")
                 return
+            moved = fix_portrait_margins(settings)
             self.apply_settings(settings)
-            self.status.setText(f"Đã áp dụng preset “{name}”")
+            self.status.setText(f"Đã áp dụng preset “{name}”" + (
+                " (lề tiêu đề/phụ đề đổi sang mặc định của khung hình này, bấm Lưu preset để giữ)" if moved else ""))
 
     def _delete_preset(self):
         name = self.preset_combo.currentText()

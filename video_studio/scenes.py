@@ -785,10 +785,14 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         fingerprints = scene_cache.Fingerprints()  # băm file ảnh, giọng, nhân vật một lần mỗi lượt
         reused = 0  # số cảnh dùng lại từ bộ đệm
         voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
+        intro_shift = 1 if scenes and scenes[0].greeting else 0
         for n, scene in enumerate(scenes):
             _check(cancel)
             progress((0.25 if use_tts else 0) + (0.6 if use_tts else 0.85) * n / len(scenes),
                      f"Cảnh {n + 1}/{len(scenes)}")
+            # Vị trí của cảnh trong truyện (quyết định kiểu lia ảnh, nhịp chớp mắt, khoá bộ đệm), không
+            # tính cảnh linh vật chào: bật/tắt câu chào không làm mọi cảnh phía sau phải dựng lại.
+            place = (-1 if n == 0 else -2) if scene.greeting else n - intro_shift
             # 1. Lời thoại: mỗi câu một file, đặt nối tiếp nhau với khoảng nghỉ LINE_GAP.
             spoken: list[_SpokenLine] = []
             pos = 0.0
@@ -877,7 +881,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
 
             names: list[str] = scene.speakers if narrator is None and cast else []
             starts.append(t)
-            pan = MOTIONS[n % len(MOTIONS)] if sc.motion else "none"  # zoom/lia ảnh nền
+            pan = MOTIONS[place % len(MOTIONS)] if sc.motion else "none"  # zoom/lia ảnh nền
             if scene.greeting and (narrator is not None or names):
                 shots = [Shot(0.0, duration, focus=0)]
             elif sc.camera == "closeup":
@@ -887,7 +891,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             volumes = [_voice_for(sp.line, cast, settings)[3] for sp in spoken]
             characters = ([(narrator.body.parent, None)] if narrator is not None else
                           [(cast[k].character.body.parent, cast[k].faces) for k in names])
-            cache_key = _scene_key(fingerprints, n, scene, pan, duration, spoken, volumes, characters, shots,
+            cache_key = _scene_key(fingerprints, place, scene, pan, duration, spoken, volumes, characters, shots,
                              settings, use_tts, ffmpeg)
             cached = scene_cache.get(cache_key, len(shots), work, f"scene_{n:03d}")
             if cached is not None:
@@ -907,7 +911,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                     top, cut, motion = actor_motion(shapes[""], moves(lambda _l: True), 0.0,
                                                      acts(lambda _l: True, 0))
                     frames = lipsync.build_frames(narrator, mouths(lambda _l: True), duration, fps, ffmpeg,
-                                                  work, seed=n * 10, moods=moods(lambda _l: True), motion=motion)
+                                                  work, seed=place * 10, moods=moods(lambda _l: True), motion=motion)
                     actors.append(Actor(frames, _positions(1, sc.character_side, settings.output.width)[0],
                                         talk=talks(lambda _l: True), moves=moves(lambda _l: True), top=top,
                                         cut=cut, padded=motion is not None))
@@ -921,7 +925,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                             shapes[key] = _shape(member.character)
                         top, cut, motion = actor_motion(shapes[key], moves(mine), 1.7 * i, acts(mine, i))
                         frames = lipsync.build_frames(member.character, mouths(mine), duration, fps, ffmpeg, work,
-                                                      seed=n * 10 + i, moods=moods(mine), gazes=gazes(i, flip),
+                                                      seed=place * 10 + i, moods=moods(mine), gazes=gazes(i, flip),
                                                       motion=motion)
                         actors.append(Actor(frames, xs[i], flip, talk=talks(mine), phase=1.7 * i, faces=member.faces,
                                             top=top, moves=moves(mine), cut=cut, padded=motion is not None))

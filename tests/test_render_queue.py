@@ -149,3 +149,14 @@ def test_shorts_copy_gets_portrait_caption_margins(tmp_path):
     (main, _), (shorts, _) = scene_outputs(s, tmp_path, "v")
     assert (main.title.margin_v, main.subtitle.margin_v) == (60, 70)
     assert (shorts.title.margin_v, shorts.subtitle.margin_v) == (220, 300)
+
+
+def test_job_line_names_the_file_and_hides_count_when_silence_cut(tmp_path):
+    q = RenderQueue(tmp_path / "q.json")
+    s = RenderSettings()
+    s.title.text = "Cây chà sàn"
+    a = q.add("cut", s, tmp_path, "chasan", clips=["a.mp4"], count=3)
+    s.cut.remove_silence = True  # bỏ khoảng lặng chỉ có một cách cắt
+    b = q.add("cut", s, tmp_path, "noi", clips=["a.mp4"], count=3)
+    assert a.describe().endswith("Cây chà sàn (chasan) ×3")
+    assert b.describe().endswith("Cây chà sàn (noi)")

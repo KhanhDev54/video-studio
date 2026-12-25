@@ -84,6 +84,15 @@ def test_settings_and_character_changes_invalidate(studio):
     assert rendered == ["Đi câu cá nhé! Được thôi."]
 
 
+def test_adding_mascot_greetings_keeps_story_scenes(studio):
+    s, rendered, _cast, tmp = studio
+    scenes.render_scenes(s, tmp / "a.mp4")
+    rendered.clear()
+    s.scene.mascot, s.scene.intro, s.scene.outro = "Mèo", "Chào các bạn!", "Tạm biệt!"
+    scenes.render_scenes(s, tmp / "b.mp4")
+    assert rendered == ["Chào các bạn!", "Tạm biệt!"]  # chỉ dựng hai cảnh chào mới
+
+
 def test_cache_can_be_turned_off(studio, monkeypatch):
     s, rendered, _cast, tmp = studio
     monkeypatch.setenv("VSTUDIO_SCENE_CACHE", "off")
