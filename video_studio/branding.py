@@ -248,4 +248,4 @@ def shift_cues(cues: list[captions.Cue], offset: float) -> list[captions.Cue]:
     """Mốc phụ đề của phần chính tính lại theo video đã có đoạn mở đầu (cho file .srt)."""
     if not offset:
         return cues
-    return [captions.Cue(c.start + offset, c.end + offset, c.text) for c in cues]
+    return [c.shifted(offset) for c in cues]

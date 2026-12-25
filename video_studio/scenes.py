@@ -847,7 +847,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                 else:
                     sp.duration = per_line
                     line_cues = captions.even_cues(line.text, per_line, settings.subtitle.max_words)
-                sp.cues = [captions.Cue(c.start + t + pos, c.end + t + pos, c.text) for c in line_cues]
+                sp.cues = [c.shifted(t + pos) for c in line_cues]
                 cues += sp.cues
                 spoken.append(sp)
                 pos += sp.duration + (LINE_GAP if use_tts else 0)

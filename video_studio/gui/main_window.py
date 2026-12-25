@@ -311,6 +311,14 @@ class MainWindow(QMainWindow):
         f.addRow("Màu", self.sub_color)
         f.addRow("Cách mép dưới (px)", self.sub_margin)
         f.addRow("Số chữ mỗi dòng", self.sub_words)
+        self.sub_highlight = QCheckBox("Tô màu từ đang đọc (kiểu phụ đề Shorts)")
+        self.sub_highlight.setToolTip("Từ đang được đọc đổi màu và to lên một chút. Cần mốc thời gian từng từ: "
+                                      "giọng đọc AI, giọng offline hoặc Whisper. Phụ đề từ file .srt đã sửa thì "
+                                      "hiện bình thường.")
+        self.sub_highlight_color = ColorButton("#33FF66")
+        self.sub_highlight.toggled.connect(self.sub_highlight_color.setEnabled)
+        f.addRow(self.sub_highlight)
+        f.addRow("Màu từ đang đọc", self.sub_highlight_color)
         self.export_srt = QCheckBox("Xuất thêm file phụ đề .srt (tải lên YouTube)")
         f.addRow(self.export_srt)
         self.transcribe = QCheckBox("Tự chép lời bằng Whisper (giọng tự thu hoặc tiếng nói trong video)")
@@ -671,6 +679,8 @@ class MainWindow(QMainWindow):
         s.subtitle.color = self.sub_color.color
         s.subtitle.margin_v = self.sub_margin.value()
         s.subtitle.max_words = self.sub_words.value()
+        s.subtitle.highlight_word = self.sub_highlight.isChecked()
+        s.subtitle.highlight_color = self.sub_highlight_color.color
         s.subtitle.export_srt = self.export_srt.isChecked()
         s.subtitle.transcribe = self.transcribe.isChecked()
         s.subtitle.whisper_model = self.whisper_model.currentData()
@@ -762,6 +772,9 @@ class MainWindow(QMainWindow):
         self.sub_color.set_color(s.subtitle.color)
         self.sub_margin.setValue(s.subtitle.margin_v)
         self.sub_words.setValue(s.subtitle.max_words)
+        self.sub_highlight.setChecked(s.subtitle.highlight_word)
+        self.sub_highlight_color.set_color(s.subtitle.highlight_color)
+        self.sub_highlight_color.setEnabled(s.subtitle.highlight_word)
         self.export_srt.setChecked(s.subtitle.export_srt)
         self.transcribe.setChecked(s.subtitle.transcribe)
         self.whisper_model.setCurrentIndex(max(self.whisper_model.findData(s.subtitle.whisper_model), 0))
