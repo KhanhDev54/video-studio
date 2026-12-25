@@ -193,3 +193,30 @@ def test_thumbnail_failure_keeps_video(image_dir, tmp_path, monkeypatch):
     s = _settings(image_dir, "Một cảnh.")
     out = scenes.render_scenes(s, tmp_path / "v.mp4", progress=lambda f, m: msgs.append(m))
     assert out.is_file() and any("Không tạo được ảnh bìa" in m for m in msgs)
+
+
+def test_preflight_errors_explain_common_beginner_mistakes():
+    from video_studio.scenes import check_script, preflight
+    from video_studio.settings import RenderSettings
+
+    def error(script, **scene):
+        s = RenderSettings()
+        s.scene.script = script
+        for k, v in scene.items():
+            setattr(s.scene, k, v)
+        with pytest.raises(ValueError) as e:
+            preflight(s)
+        return str(e.value)
+
+    assert "[nền: lâu đài]" in error("Ngày xửa ngày xưa.")
+    assert "dấu hai chấm: [nền: khu rừng]" in error("[nền khu rừng]\nNgày xưa.")
+    assert "Ếch = slime xanh lá" in error("Ếch: slime xanh lá, vương miện\n\n[nền: bên ao]\nẾch: Chào!")
+    assert "Không có nền" in error("[nền: sa mạc]\nNgày xưa.")
+    assert "hoá trang" in error("[nền: bên ao]\nNgày xưa.", intro="Chào các bạn!")
+    assert "Không tìm thấy thư mục nhân vật" in error("[nền: bên ao]\nNgày xưa.", character_dir="/khong/co/thu/muc")
+    ok = RenderSettings()
+    ok.scene.script, ok.scene.intro = "Ếch = slime xanh lá\n\n[nền: bên ao]\nẾch: Chào!", "Chào các bạn!"
+    preflight(ok)  # hoá trang làm linh vật được, không cần vẽ nhân vật để kiểm tra
+    talk = RenderSettings()
+    talk.scene.script = "[nền: bên ao]\nMèo: Chào bạn!\nChó: Chào cậu!"
+    assert any("chưa có nhân vật nào" in w for w in check_script(talk))

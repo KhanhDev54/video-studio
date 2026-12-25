@@ -186,3 +186,18 @@ def test_real_model_reads_vietnamese(tmp_path):
     out = tmp_path / "v.mp3"
     words = voice.synthesize("Xin chào các bạn, hôm nay trời đẹp quá!", "vi-VN-MaiOffline", "+0%", out)
     assert len(words) == 9 and 1.5 < probe(out).duration < 6
+
+
+def test_prepare_downloads_missing_models_once_with_progress(monkeypatch):
+    from video_studio import offline_tts
+
+    fetched, said = [], []
+    monkeypatch.setattr(offline_tts, "is_ready", lambda m: m is offline_tts.VAIS1000)  # Mai đã có
+    def fake_ensure(m, report=None, cancel=None):
+        fetched.append(m)
+        report(40 << 20, 85 << 20)
+    monkeypatch.setattr(offline_tts, "ensure_model", fake_ensure)
+    offline_tts.prepare(["vi-VN-NgocLanOffline", "vi-VN-QuangHuyOffline", "vi-VN-MaiOffline",
+                         "vi-VN-HoaiMyNeural"], lambda f, m: said.append((round(f, 2), m)))
+    assert fetched == [offline_tts.CSA5]  # hai giọng chung một bộ: tải một lần; Edge TTS bỏ qua
+    assert said == [(0.47, "Tải giọng offline lần đầu (chỉ một lần): 40/85 MB")]

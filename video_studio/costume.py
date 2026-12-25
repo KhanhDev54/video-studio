@@ -70,6 +70,16 @@ def split_script(script: str) -> tuple[list[Costume], str]:
     return costumes, rest
 
 
+def looks_like_costume(row: str) -> bool:
+    """Dòng "Tên: mô tả" (gõ nhầm dấu hai chấm thay cho dấu =) mà phần sau toàn là cụm hoá trang
+    app hiểu được, vd. "Ếch: slime xanh lá, vương miện". Dùng để gợi ý khi báo lỗi."""
+    if ":" not in row:
+        return False
+    parts = [p.strip().lower() for p in _nfc(row.split(":", 1)[1]).split(",") if p.strip()]
+    known = {**KIND_WORDS, **COLORS, **ITEMS, **EYE_WORDS, **VOICES}
+    return len(parts) >= 2 and all(_take(p, known)[0] is not None or p.startswith("giọng") for p in parts)
+
+
 def _take(text: str, table: dict) -> tuple[object | None, str]:
     """Tìm cụm dài nhất trong `table` xuất hiện như một cụm từ trọn vẹn trong `text`."""
     for key in sorted(table, key=len, reverse=True):

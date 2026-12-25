@@ -27,7 +27,8 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import acting, backgrounds, branding, captions, costume, lipsync, scene_cache, thumbnail, voice
+from . import (acting, backgrounds, branding, captions, costume, lipsync, offline_tts, scene_cache,
+               thumbnail, voice)
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -85,7 +86,9 @@ def add_mascot_scenes(scenes: list[Scene], mascot: str, intro: str, outro: str,
             raise ValueError(f"Không có nhân vật “{mascot}” trong dàn nhân vật để làm linh vật chào "
                              f"({', '.join(m.name for m in cast.values())})")
     else:
-        raise ValueError("Màn chào của linh vật cần chọn nhân vật ở ô “Nhân vật nói”")
+        raise ValueError("Câu chào mở đầu/kết thúc cần một nhân vật làm linh vật: chọn thư mục ở ô "
+                         "“Nhân vật nói”, bấm “Tạo nhân vật…”, hoặc thêm dòng hoá trang ở đầu kịch bản "
+                         "(vd. “Mầm = slime xanh lá, mầm lá”). Không cần linh vật thì xoá hai câu chào.")
     out = list(scenes)
     if intro:
         out.insert(0, Scene((Line(key, intro, "vui"),), scenes[0].image, greeting=True))
@@ -212,7 +215,12 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             if not image.is_absolute() and folder is not None:
                 image = folder / image
             if not image.is_file():
-                raise ValueError(f"Cảnh {n}: không tìm thấy ảnh {image}")
+                hint = ""
+                if re.match(r"(?i)\s*(nền|nen|background)\b", m.group(1)):
+                    hint = f" Nền vẽ sẵn cần dấu hai chấm: [nền: {re.sub(r'(?i)^\s*(nền|nen|background)\s*', '', m.group(1))}]."
+                elif folder is None and not image.is_absolute():
+                    hint = " Chưa chọn thư mục ảnh ở tab Hoạt hình."
+                raise ValueError(f"Cảnh {n}: không tìm thấy ảnh {image}.{hint}")
             if image in pool:
                 pool.remove(image)
         elif pool:
@@ -220,7 +228,13 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
         elif scenes:
             image = scenes[-1].image
         else:
-            raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] ở dòng đầu hoặc chọn thư mục ảnh.")
+            hint = ""
+            first = lines[0].strip()
+            if _SPEAKER.match(first) and "," in first and costume.looks_like_costume(first):
+                hint = (f" Nếu “{first[:40]}” là dòng hoá trang thì dùng dấu = thay cho dấu hai chấm "
+                        f"(vd. “{first.split(':', 1)[0].strip()} = {first.split(':', 1)[1].strip()[:30]}”).")
+            raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] hoặc nền vẽ sẵn như [nền: lâu đài] ở dòng "
+                             f"đầu, hoặc chọn thư mục ảnh ở tab Hoạt hình.{hint}")
         scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}, auto_mood),
                             image, chapter))
     return scenes
@@ -261,6 +275,13 @@ def check_script(settings: RenderSettings) -> list[str]:
     dressed = [c.name for c in costumes]
     folder = Path(settings.scene.character_dir) if settings.scene.character_dir.strip() else None
     if not dressed and (folder is None or not folder.is_dir()):
+        talkers = sorted({w.split("“", 1)[1].split(":”", 1)[0] for w in script_warnings(script, ["\x00"])
+                          if "không khớp" in w})
+        if talkers:
+            out.append(f"Kịch bản có lời thoại của {', '.join(talkers)} nhưng chưa có nhân vật nào, nên cả "
+                       "tên lẫn lời sẽ được người dẫn chuyện đọc liền một mạch. Thêm dòng hoá trang ở đầu "
+                       "kịch bản (vd. “Mèo = mèo cam, nơ đỏ”), bấm “Tạo nhân vật…”, hoặc chọn thư mục "
+                       "dàn nhân vật ở ô “Nhân vật nói”.")
         return out
     if not dressed and (folder / "body.png").is_file():  # một người kể: chỉ kiểm tra biểu cảm "Kể (...)"
         return out + script_warnings(script, [])
@@ -608,6 +629,9 @@ def _synthesize_all(scenes: list[Scene], cast: dict[str, lipsync.CastMember], se
     out: dict[tuple[int, int], tuple[Path, list[captions.Cue], float]] = {}
     if not jobs:
         return out
+    # Lần đầu dùng giọng offline: tải mô hình trước, có tiến độ theo MB và bấm Dừng được
+    offline_tts.prepare({_voice_for(line, cast, settings)[0] for _n, _k, line in jobs},
+                        lambda f, m: progress(0.0, m), cancel)
     pool = ThreadPoolExecutor(max_workers=min(TTS_WORKERS, len(jobs)))
     try:
         futures = {pool.submit(one, n, k, line): (n, k) for n, k, line in jobs}
@@ -679,6 +703,40 @@ def _scene_key(fp: scene_cache.Fingerprints, n: int, scene: Scene, motion: str, 
     })
 
 
+class _Named:
+    def __init__(self, name: str):
+        self.name = name
+
+
+def preflight(settings: RenderSettings) -> None:
+    """Báo ngay những lỗi render_scenes sẽ gặp lúc bắt đầu dựng (kịch bản thiếu ảnh, sai tên nền,
+    linh vật không có trong dàn, thiếu file logo...), không vẽ nền, không tạo nhân vật hoá trang
+    nên chạy nhanh. Dùng trước khi thêm vào hàng đợi: lỗi hiện lúc bấm thêm, không phải sáng hôm sau."""
+    sc, v = settings.scene, settings.voice
+    costumes, script = costume.split_script(sc.script)
+    script = backgrounds.expand_script(script, settings.output.width, settings.output.height, dry=True)
+    cast: dict[str, object] = {}
+    narrator = False
+    if sc.character_dir.strip():
+        folder = Path(sc.character_dir)
+        if not folder.is_dir():
+            raise ValueError(f"Không tìm thấy thư mục nhân vật {folder} (ô “Nhân vật nói”)")
+        if (folder / "body.png").is_file():
+            narrator = not costumes
+        else:
+            cast.update(lipsync.load_cast(folder))
+            if not cast and not costumes:
+                raise ValueError(f"Thư mục {folder} không có body.png hoặc thư mục nhân vật con nào")
+    cast.update({lipsync.speaker_key(c.name): _Named(c.name) for c in costumes})
+    scenes = parse_script(script, sc.image_dir, set(cast))
+    add_mascot_scenes(scenes, sc.mascot, sc.intro, sc.outro, cast, narrator)
+    check_inputs(settings)
+    if v.enabled and v.source != "tts":
+        raise ValueError("Chế độ hoạt hình hiện chỉ hỗ trợ giọng AI (Edge TTS hoặc giọng offline) hoặc tắt voice.")
+    if settings.subtitle.srt_file.strip():
+        captions.load_srt(settings.subtitle.srt_file)
+
+
 def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: Progress = _noop,
                   cancel: threading.Event | None = None) -> Path:
     """Dựng video hoạt hình từ settings.scene. Voice (nếu bật) đọc riêng từng câu với giọng của
@@ -689,6 +747,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
     sc, v = settings.scene, settings.voice
     narrator: lipsync.Character | None = None
     cast: dict[str, lipsync.CastMember] = {}
+    preflight(settings)  # lỗi kịch bản, thiếu file: báo trước khi vẽ nền, tạo nhân vật, gọi giọng
     costumes, script = costume.split_script(sc.script)
     script = backgrounds.expand_script(script, settings.output.width, settings.output.height)
     if sc.character_dir.strip():
