@@ -149,13 +149,16 @@ def test_chapters_from_headings(image_dir, tmp_path):
     s.scene.thumbnail = False
     out = scenes.render_scenes(s, tmp_path / "chuong.mp4")
     assert (tmp_path / "chuong_chuong.txt").read_text(encoding="utf-8") == (
-        "00:00 Mở đầu\n00:01 Gặp bạn mới\n00:03 Đi ngủ\n00:04 Hết\n")
+        "00:00 Gặp bạn mới\n")  # video 6 giây: chương nào cũng dưới 10 giây nên gộp hết vào chương đầu
     assert probe(out).duration == pytest.approx(6.0, abs=0.3)
 
 
 def test_chapter_timestamps_and_no_file_without_headings(image_dir, tmp_path):
     sc = [scenes.Scene((), image_dir, "A"), scenes.Scene((), image_dir, "B")]
     assert scenes.chapters_text(sc, [0.4, 3725.9]) == "00:00 A\n1:02:05 B\n"
+    assert scenes.chapters_text(sc, [12.0, 30.0]) == "00:00 Mở đầu\n00:12 A\n00:30 B\n"  # phần đầu đủ 10 giây
+    first = [scenes.Scene((), image_dir, "Mở đầu"), scenes.Scene((), image_dir, "B")]
+    assert scenes.chapters_text(first, [2.5, 11.0]) == "00:00 Mở đầu\n00:11 B\n"  # không lặp "Mở đầu"
     assert scenes.write_chapters([scenes.Scene((), image_dir)], [0.0], tmp_path / "v.mp4") is None
     assert not list(tmp_path.glob("*_chuong.txt"))
 
@@ -220,3 +223,11 @@ def test_preflight_errors_explain_common_beginner_mistakes():
     talk = RenderSettings()
     talk.scene.script = "[nền: bên ao]\nMèo: Chào bạn!\nChó: Chào cậu!"
     assert any("chưa có nhân vật nào" in w for w in check_script(talk))
+
+
+def test_chapters_shorter_than_ten_seconds_are_merged(image_dir):
+    sc = [scenes.Scene((), image_dir, c) for c in ("Mở đầu", "Gặp khó", "Suýt bỏ cuộc", "Thành công", "Bài học")]
+    # 0-12 mở đầu, 12-28 gặp khó, 28-34 suýt bỏ cuộc (6 giây), 34-49 thành công, 49-55 bài học (6 giây)
+    text = scenes.chapters_text(sc, [2.5, 12.0, 28.0, 34.0, 49.0], total=55.0)
+    assert text == "00:00 Mở đầu\n00:12 Gặp khó\n00:34 Thành công\n"
+    assert scenes.chapters_text(sc[:2], [0.0, 5.0], total=30.0) == "00:00 Mở đầu\n"  # chương đầu ngắn

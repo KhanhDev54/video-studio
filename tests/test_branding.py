@@ -139,7 +139,7 @@ def test_srt_and_chapters_shift_by_intro(assets, tmp_path):
     srt = (tmp_path / "ke chuyen.srt").read_text(encoding="utf-8")
     assert "00:00:02,000 -->" in srt
     assert (tmp_path / "ke chuyen_chuong.txt").read_text(encoding="utf-8") == (
-        "00:00 Mở đầu\n00:02 Chương một\n00:03 Chương hai\n")  # màn mở đầu thành chương "Mở đầu"
+        "00:00 Chương một\n")  # màn mở đầu và chương dưới 10 giây gộp vào chương đầu
 
 
 def test_shift_cues():
