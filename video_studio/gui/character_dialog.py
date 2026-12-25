@@ -16,6 +16,7 @@ from .. import character_maker as cm
 from .. import notionists as nt
 from ..lipsync import EMOTIONS
 from ..voice import VIETNAMESE_VOICES
+from .voice_preview import VoicePreviewButton
 
 TALK = "XBCDCBXECBDCX"  # chuỗi khẩu hình để xem trước nhân vật đang nói
 HUMAN_NAMES = ["Lan", "Minh", "Hoa", "Nam", "Mai", "Tuấn", "Linh", "Bảo", "An", "Vy"]
@@ -101,7 +102,13 @@ class CharacterDialog(QDialog):
         for group, label in nt.PARTS.items():
             form.addRow(label, self.parts[group])
         self.form = form
-        form.addRow("Giọng đọc", self.voice)
+        self.voice_preview = VoicePreviewButton(lambda: (
+            self.voice.currentData(), "+0%", f"{self.pitch.value():+d}Hz",
+            f"Xin chào, mình là {self.name.text().strip() or 'bạn mới'}. Rất vui được làm quen!"))
+        voice_row = QHBoxLayout()
+        voice_row.addWidget(self.voice, 1)
+        voice_row.addWidget(self.voice_preview)
+        form.addRow("Giọng đọc", voice_row)
         form.addRow("Cao độ giọng", self.pitch)
         form.addRow("Lưu vào thư mục dàn nhân vật", dir_row)
 

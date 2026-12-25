@@ -8,5 +8,5 @@ VIDEO STUDIO - HUONG DAN NHANH
    canh VideoStudio.exe.
 4. Thu muc "examples" co nhan vat mau va dan nhan vat de thu che do Hoat hinh.
 
-Giong doc Edge TTS can mang Internet. Giong "offline" (Mai) chay tren may: lan dau tai mo hinh khoang 67 MB,
-hoac giai nen file vits-piper-vi_VN-vais1000-medium.tar.bz2 vao thu muc "piper" canh VideoStudio.exe. Chi dung video, nhac, hinh anh ban so huu hoac co quyen su dung.
+Giong doc Edge TTS can mang Internet. Cac giong "offline" (Ngoc Lan, Quang Huy, Yen Nhi, Mai...) chay tren may: lan dau tai mo hinh
+(67-85 MB moi bo), hoac chep thu muc .video_studio\piper cua may da tai vao thu muc "piper" canh VideoStudio.exe. Chi dung video, nhac, hinh anh ban so huu hoac co quyen su dung.

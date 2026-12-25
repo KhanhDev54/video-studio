@@ -37,6 +37,8 @@ ITEMS = {"mắt ếch": "mat_ech", "ếch": "mat_ech", "vương miện công ch�
 EYE_WORDS = {"mắt to": "long_lanh", "mắt long lanh": "long_lanh", "long lanh": "long_lanh",
              "mắt nhỏ": "cham", "mắt chấm": "cham", "mắt tròn": "tron"}
 VOICES = {"giọng trẻ con offline": ("vi-VN-MaiTreConOffline", None),
+          "giọng nam offline": ("vi-VN-QuangHuyOffline", None), "giọng nữ offline": ("vi-VN-NgocLanOffline", None),
+          "giọng miền nam offline": ("vi-VN-YenNhiOffline", None), "giọng ông già offline": ("vi-VN-QuangHuyTramOffline", None),
           "giọng trầm offline": ("vi-VN-MaiTramOffline", None), "giọng offline": ("vi-VN-MaiOffline", None),
           "giọng nam": ("vi-VN-NamMinhNeural", None), "giọng nữ": ("vi-VN-HoaiMyNeural", None),
           "giọng trầm": (None, "-10Hz"), "giọng cao": (None, "+20Hz"), "giọng trẻ con": (None, "+30Hz"),

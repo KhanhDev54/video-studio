@@ -68,8 +68,7 @@ def test_offline_rate_and_pitch_keep_length(fake, tmp_path):
     voice.synthesize("Một hai ba bốn năm sáu.", "vi-VN-MaiOffline", "+0%", base)
     fast = tmp_path / "fast.mp3"
     voice.synthesize("Một hai ba bốn năm sáu.", "vi-VN-MaiOffline", "+50%", fast)
-    assert fake.calls[-1][1] == pytest.approx(1.5)
-    assert probe(fast).duration < probe(base).duration
+    assert probe(fast).duration < probe(base).duration * 0.75  # tốc độ đổi bằng atempo, đúng tỉ lệ
     high = tmp_path / "high.mp3"  # đổi cao độ không làm đổi độ dài
     voice.synthesize("Một hai ba bốn năm sáu.", "vi-VN-MaiTreConOffline", "+0%", high, pitch="+20Hz")
     assert abs(probe(high).duration - probe(base).duration) < 0.15
@@ -83,7 +82,7 @@ def test_offline_symbols_only_raises_voice_error(fake, tmp_path):
 def _tar_model(tmp_path, m):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:bz2") as t:
-        for name in (m.onnx, "tokens.txt", "espeak-ng-data/vi_dict"):
+        for name in (m.onnx, "tokens.txt", "espeak-ng-data/phontab"):
             data = b"x"
             info = tarfile.TarInfo(f"{m.folder}/{name}")
             info.size = len(data)
@@ -98,15 +97,16 @@ def test_ensure_model_downloads_once_and_checks_hash(tmp_path, monkeypatch):
     monkeypatch.setattr(offline_tts, "app_root", lambda: tmp_path / "app")
     m0 = offline_tts.VAIS1000
     archive = _tar_model(tmp_path, m0)
-    bad = offline_tts.PiperModel(m0.folder, m0.onnx, archive.as_uri(), "0" * 64, 1, 248.0)
+    bad = offline_tts.PiperModel(m0.folder, m0.onnx, 1, archive.as_uri(), "0" * 64)
     with pytest.raises(offline_tts.OfflineTTSError, match="hỏng"):
         offline_tts.ensure_model(bad)
-    good = offline_tts.PiperModel(m0.folder, m0.onnx, archive.as_uri(),
-                                  hashlib.sha256(archive.read_bytes()).hexdigest(), 1, 248.0)
-    d = offline_tts.ensure_model(good)
+    good = offline_tts.PiperModel(m0.folder, m0.onnx, 1, archive.as_uri(),
+                                  hashlib.sha256(archive.read_bytes()).hexdigest())
+    d, espeak = offline_tts.ensure_model(good)
+    assert espeak == d / "espeak-ng-data"
     assert (d / m0.onnx).is_file() and d.parent == tmp_path / "piper"
     archive.unlink()  # đã có trên máy: không tải lại
-    assert offline_tts.ensure_model(good) == d
+    assert offline_tts.ensure_model(good)[0] == d
     assert not [p for p in (tmp_path / "piper").iterdir() if p.name.startswith(".dl_")]
 
 
@@ -116,13 +116,54 @@ def test_model_next_to_app_is_used_without_download(tmp_path, monkeypatch):
     m = offline_tts.VAIS1000
     d = tmp_path / "app" / "piper" / m.folder
     (d / "espeak-ng-data").mkdir(parents=True)
+    (d / "espeak-ng-data" / "phontab").write_bytes(b"x")
     (d / m.onnx).write_bytes(b"x")
     (d / "tokens.txt").write_text("x")
     monkeypatch.setattr(offline_tts.urllib.request, "urlopen", lambda *a, **k: pytest.fail("không được tải"))
-    assert offline_tts.ensure_model(m) == d
+    assert offline_tts.ensure_model(m) == (d, d / "espeak-ng-data")
+
+
+def _sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def test_raw_piper_model_prepared_for_sherpa(tmp_path, monkeypatch):
+    """Mô hình Piper thô (.onnx + .onnx.json): tải về, tạo tokens.txt, ghi thêm metadata, tải espeak dùng chung."""
+    onnx = pytest.importorskip("onnx")
+    import json
+
+    from onnx import TensorProto, helper
+
+    monkeypatch.setenv("VSTUDIO_PIPER_DIR", str(tmp_path / "piper"))
+    monkeypatch.setattr(offline_tts, "app_root", lambda: tmp_path / "app")
+    src = tmp_path / "src"
+    src.mkdir()
+    graph = helper.make_graph([helper.make_node("Identity", ["x"], ["y"])], "g",
+                              [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1])],
+                              [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1])])
+    onnx.save(helper.make_model(graph), src / "v.onnx")
+    (src / "v.onnx.json").write_text(json.dumps({"audio": {"sample_rate": 22050}, "num_speakers": 5,
+                                                 "espeak": {"voice": "vi"},
+                                                 "phoneme_id_map": {"_": [0], " ": [3], "a": [14]}}))
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:bz2") as t:
+        info = tarfile.TarInfo("espeak-ng-data/phontab")
+        info.size = 1
+        t.addfile(info, io.BytesIO(b"x"))
+    (src / "espeak.tar.bz2").write_bytes(buf.getvalue())
+    monkeypatch.setattr(offline_tts, "ESPEAK", ((src / "espeak.tar.bz2").as_uri(), _sha(src / "espeak.tar.bz2")))
+    m = offline_tts.PiperModel("vi_test", "v.onnx", 1, files=(
+        ("v.onnx", (src / "v.onnx").as_uri(), _sha(src / "v.onnx")),
+        ("v.onnx.json", (src / "v.onnx.json").as_uri(), _sha(src / "v.onnx.json"))))
+    d, espeak = offline_tts.ensure_model(m)
+    assert espeak == tmp_path / "piper" / "espeak-ng-data"
+    assert (d / "tokens.txt").read_text(encoding="utf-8") == "_ 0\n  3\na 14\n"
+    meta = {p.key: p.value for p in onnx.load(d / "v.onnx").metadata_props}
+    assert meta["n_speakers"] == "5" and meta["sample_rate"] == "22050" and meta["has_espeak"] == "1"
 
 
 def test_costume_offline_voice():
+    assert costume.to_spec(costume.Costume("Vua", "giọng nam offline")).voice == "vi-VN-QuangHuyOffline"
     spec = costume.to_spec(costume.Costume("Ếch", "slime xanh lá, giọng trẻ con offline"))
     assert spec.voice == "vi-VN-MaiTreConOffline"
     assert costume.to_spec(costume.Costume("Vua", "giọng trầm offline")).voice == "vi-VN-MaiTramOffline"
@@ -130,6 +171,14 @@ def test_costume_offline_voice():
 
 real_model = pytest.mark.skipif(offline_tts._find_model(offline_tts.VAIS1000) is None,
                                 reason="chưa có mô hình Piper trên máy (~67 MB)")
+
+
+@pytest.mark.skipif(offline_tts._find_model(offline_tts.CSA5) is None, reason="chưa có mô hình CSA (~85 MB)")
+def test_real_five_voice_model(tmp_path):
+    for key in ("vi-VN-QuangHuyOffline", "vi-VN-YenNhiOffline"):
+        out = tmp_path / f"{key}.mp3"
+        words = voice.synthesize("Xin chào các bạn, hôm nay trời đẹp quá!", key, "+0%", out)
+        assert len(words) == 9 and 1.0 < probe(out).duration < 6
 
 
 @real_model
