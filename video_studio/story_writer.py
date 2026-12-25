@@ -57,6 +57,7 @@ def syllables(text: str) -> int:
 def estimate_seconds(script: str, pause: float = SCENE_PAUSE) -> float:
     """Ước tính độ dài video (giây) của kịch bản khi bật giọng đọc: lời đọc + nghỉ giữa câu + nghỉ cuối cảnh."""
     from .costume import split_script
+    from .scenes import pause_value
 
     _, body = split_script(script)
     total = 0.0
@@ -64,6 +65,10 @@ def estimate_seconds(script: str, pause: float = SCENE_PAUSE) -> float:
         spoken = []
         for row in block.splitlines():
             row = row.strip()
+            wait = pause_value(row)
+            if wait is not None:
+                total += wait if spoken else 0  # ngừng ở đầu cảnh bị bỏ qua khi dựng
+                continue
             if not row or row.startswith("#") or re.match(r"^\[.*\]$", row):
                 continue
             m = re.match(r"^([^:]{1,40}):\s*(.*)$", row)

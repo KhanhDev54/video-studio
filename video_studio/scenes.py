@@ -24,7 +24,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from . import (acting, backgrounds, branding, captions, costume, lipsync, offline_tts, scene_cache, sfx,
@@ -41,6 +41,15 @@ TTS_WORKERS = 4  # số câu tạo giọng cùng lúc (Edge TTS chạy trên m�
 _IMAGE_TAG = re.compile(r"^\s*\[(.+?)\]\s*$")
 _CHAPTER = re.compile(r"^\s*#\s+(\S.*)$")
 _SPEAKER = re.compile(r"^\s*([^:：]{1,40})\s*[:：]\s*(.*)$")
+# "[ngừng: 1.5s]", "[nghỉ 2 giây]", "[pause: 1s]": ngừng thêm sau câu phía trên (tối đa 10 giây)
+_PAUSE = re.compile(r"(?i)^\s*\[\s*(?:ngừng|nghỉ|dừng|pause)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(?:s|giây|giay)?\s*\]\s*$")
+MAX_PAUSE = 10.0
+
+
+def pause_value(row: str) -> float | None:
+    """Số giây của dòng ngừng "[ngừng: 1s]", None nếu không phải dòng ngừng."""
+    m = _PAUSE.match(unicodedata.normalize("NFC", row))
+    return min(MAX_PAUSE, float(m.group(1).replace(",", "."))) if m else None
 _MOOD_TAG = re.compile(r"^(.*?)\s*[(（]([^()（）]{1,20})[)）]\s*$")
 CAMERAS = ("fixed", "closeup")  # máy quay: cố định / cận người đang nói
 BUBBLE_MAX_WORDS = 4  # câu ngắn (≤ số từ này) trong cảnh quay cận hiện thành bong bóng lời
@@ -51,6 +60,7 @@ class Line:
     speaker: str | None  # khoá nhân vật (viết thường) hoặc None = người dẫn chuyện
     text: str
     mood: str | None = None  # biểu cảm (khoá trong lipsync.EMOTIONS), None = bình thường
+    pause: float = 0.0  # ngừng thêm sau câu này, giây (dòng "[ngừng: 1s]" trong kịch bản)
 
 
 @dataclass(frozen=True)
@@ -172,21 +182,32 @@ def _parse_lines(raw: list[str], speakers: set[str], auto_mood: bool = False) ->
     lines: list[Line] = []
     tagged: list[bool] = []
     lookup = _speaker_lookup(speakers)
+    paused = False
     for row in (r.strip() for r in raw):
         if not row:
             continue
+        wait = pause_value(row)
+        if wait is not None:
+            if lines:  # ngừng ở đầu cảnh thì bỏ qua: cảnh trước đã có khoảng nghỉ cuối cảnh
+                lines[-1] = replace(lines[-1], pause=lines[-1].pause + wait)
+                paused = True
+            continue
         m = _SPEAKER.match(row)
+        was_paused, paused = paused, False
         found, key, mood, _bad = _match_speaker(lookup, m.group(1)) if m else (False, None, None, None)
         if found:
             lines.append(Line(key, m.group(2).strip(), mood))
             tagged.append(_split_mood(m.group(1))[1] is not None and _bad is None)
+        elif lines and was_paused:  # sau dòng ngừng: câu mới của người đang nói
+            lines.append(Line(lines[-1].speaker, row, lines[-1].mood))
+            tagged.append(tagged[-1])
         elif lines:  # dòng nối tiếp lời của người đang nói
-            lines[-1] = Line(lines[-1].speaker, f"{lines[-1].text} {row}".strip(), lines[-1].mood)
+            lines[-1] = replace(lines[-1], text=f"{lines[-1].text} {row}".strip())
         else:
             lines.append(Line(None, row))
             tagged.append(False)
     if auto_mood:
-        lines = [l if tag or l.mood else Line(l.speaker, l.text, lipsync.guess_emotion(l.text))
+        lines = [l if tag or l.mood else replace(l, mood=lipsync.guess_emotion(l.text))
                  for l, tag in zip(lines, tagged)]
     return tuple(l for l in lines if l.text)
 
@@ -225,7 +246,7 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             del lines[k]
         lines = lines or [""]  # cảnh chỉ có tên chương: cảnh trống (dài seconds_per_scene)
         image: Path | None = None
-        m = _IMAGE_TAG.match(lines[0])
+        m = _IMAGE_TAG.match(lines[0]) if pause_value(lines[0]) is None else None
         if m:
             lines = lines[1:]
             image = Path(m.group(1).strip())
@@ -850,7 +871,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
                 sp.cues = [c.shifted(t + pos) for c in line_cues]
                 cues += sp.cues
                 spoken.append(sp)
-                pos += sp.duration + (LINE_GAP if use_tts else 0)
+                pos += sp.duration + (LINE_GAP if use_tts else 0) + line.pause
             duration = max(0.5, (pos - (LINE_GAP if use_tts and spoken else 0)) + (sc.pause if use_tts else 0))
             if not scene.lines:
                 duration = max(0.5, sc.seconds_per_scene)

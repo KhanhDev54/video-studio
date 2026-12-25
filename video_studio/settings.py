@@ -60,6 +60,10 @@ class SubtitleSettings:
     # Tô màu từ đang đọc (kiểu phụ đề Shorts); cần mốc từng từ (giọng đọc AI hoặc Whisper)
     highlight_word: bool = False
     highlight_color: str = "#33FF66"
+    # Nền mờ sau chữ: phụ đề đọc rõ cả khi đè lên nhân vật (khung dọc) hay cảnh nhiều màu
+    box: bool = False
+    box_opacity: int = 60  # độ đậm của nền, 0..100 (%)
+    pop: bool = False  # mỗi dòng phụ đề mới bật ra (phóng nhanh từ nhỏ lên)
     export_srt: bool = True  # ghi thêm file .srt cạnh video (tải lên YouTube làm phụ đề)
     # Tự chép lời bằng Whisper (chạy trên máy) cho giọng tự thu hoặc tiếng nói trong footage
     transcribe: bool = False
@@ -261,6 +265,7 @@ def validate(s: "RenderSettings") -> None:
         need(1 <= t.font_size <= 1000 and 0 <= t.outline <= 100, f"{name}.font_size/outline",
              (t.font_size, t.outline))
     need(bool(_COLOR.fullmatch(s.subtitle.highlight_color)), "subtitle.highlight_color", s.subtitle.highlight_color)
+    need(0 <= s.subtitle.box_opacity <= 100, "subtitle.box_opacity", s.subtitle.box_opacity)
     need(s.subtitle.max_words >= 1, "subtitle.max_words", s.subtitle.max_words)
     v = s.voice
     need(v.source in ("tts", "file"), "voice.source", v.source)

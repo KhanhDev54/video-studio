@@ -154,3 +154,8 @@ def test_more_animals_and_proper_names_become_characters():
     assert "Đi" not in cast("Đi câu cá với Tí")
     assert "[nền: bờ biển]" in sw.write_script("Bé Na học bơi với cá heo", 30).script
     assert "[nền: phòng khách]" in sw.write_script("Lan và Minh làm bánh trong bếp", 30).script
+
+
+def test_estimate_counts_pause_lines():
+    plain = sw.estimate_seconds("Kể: một hai ba bốn\nKể: năm sáu")
+    assert sw.estimate_seconds("[ngừng: 3s]\nKể: một hai ba bốn\n[ngừng: 1.5s]\nKể: năm sáu") == pytest.approx(plain + 1.5)

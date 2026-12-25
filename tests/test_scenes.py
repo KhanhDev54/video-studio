@@ -231,3 +231,33 @@ def test_chapters_shorter_than_ten_seconds_are_merged(image_dir):
     text = scenes.chapters_text(sc, [2.5, 12.0, 28.0, 34.0, 49.0], total=55.0)
     assert text == "00:00 Mở đầu\n00:12 Gặp khó\n00:34 Thành công\n"
     assert scenes.chapters_text(sc[:2], [0.0, 5.0], total=30.0) == "00:00 Mở đầu\n"  # chương đầu ngắn
+
+
+def test_pause_line_adds_silence_after_the_line_above(image_dir, tmp_path, monkeypatch):
+    got = scenes.parse_script("[ngừng: 2s]\nMột.\n[ngừng: 1,5 giây]\n[Nghỉ 9]\nHai.\n[pause:30]", image_dir)
+    (scene,) = got
+    assert [(l.text, l.pause) for l in scene.lines] == [("Một.", 10.5), ("Hai.", scenes.MAX_PAUSE)]
+    assert scene.image.name == "01 mèo ngủ.png"  # dòng ngừng đứng đầu không bị coi là tên ảnh
+    assert scenes.pause_value("[nền: lâu đài]") is None and scenes.pause_value("ngừng: 1s") is None
+
+    def fake_tts(text, _voice, _rate, out_path, retries=2, **_kw):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1",
+                        "-c:a", "libmp3lame", str(out_path)], check=True)
+        return [Cue(0.1 * i, 0.1 * i + 0.1, w) for i, w in enumerate(text.split())]
+
+    seen = {}
+    real_build = scenes.captions.build_ass
+
+    def spy(*args, **kw):
+        seen["cues"] = args[-1]
+        return real_build(*args, **kw)
+
+    monkeypatch.setattr(voice, "synthesize", fake_tts)
+    monkeypatch.setattr(scenes.captions, "build_ass", spy)
+    s = _settings(image_dir, "Một.\n[ngừng: 1s]\nHai.")
+    s.voice.enabled, s.scene.pause = True, 0.5
+    out = scenes.render_scenes(s, tmp_path / "ngung.mp4")
+    # 1 s lời + 0,25 nghỉ giữa câu + 1 s ngừng + 1 s lời + 0,5 nghỉ cuối cảnh
+    assert probe(out).duration == pytest.approx(3.75, abs=0.3)
+    starts = [c.start for c in seen["cues"]]
+    assert starts[0] == 0 and starts[1] == pytest.approx(2.25, abs=0.1)  # mp3 dài hơn 1 s một chút
