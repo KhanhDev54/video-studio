@@ -13,6 +13,7 @@ def window(tmp_path, monkeypatch):
     from video_studio.gui import main_window
 
     monkeypatch.setattr(main_window, "PRESET_DIR", tmp_path / "presets")
+    monkeypatch.setattr(main_window, "QUEUE_FILE", tmp_path / "queue.json")
     app = QApplication.instance() or QApplication([])
     w = main_window.MainWindow()
     yield w
@@ -329,3 +330,44 @@ def test_brand_settings_roundtrip(window):
     assert window.collect_settings() == s
     assert window.intro_file.isEnabled() and not window.outro_file.isEnabled()
     assert window.outro_text.isEnabled() and not window.logo_corner.isEnabled()
+
+
+def test_queue_tab_add_run_and_reopen(window, tmp_path, monkeypatch):
+    from video_studio import render_queue
+    from video_studio.gui import main_window
+
+    calls = []
+    monkeypatch.setattr(render_queue, "render_scenes", lambda s, out, **kw: calls.append(out) or out)
+    window.out_dir.setText(str(tmp_path))
+    for name, text in (("ech", "Ngày xửa ngày xưa."), ("tho", "Thỏ và rùa.")):
+        window.base_name.setText(name)
+        window.scene_script.setPlainText(text)
+        window._queue_add("scenes")
+    assert window.queue_list.count() == 2 and "Thỏ và rùa." in window.queue_list.item(1).text()
+    window.queue_list.setCurrentRow(1)
+    window._queue_move(-1)  # thỏ dựng trước
+    window._queue_run()
+    window.thread.quit()
+    assert window.thread.wait(5000)
+    from PySide6.QtWidgets import QApplication
+    QApplication.processEvents()
+    assert calls == [tmp_path / "tho_hoathinh.mp4", tmp_path / "ech_hoathinh.mp4"]
+    assert all(j.status == "done" for j in window.queue.jobs)
+    # mở lại cài đặt của một việc lên các tab
+    window.scene_script.setPlainText("")
+    window.queue_list.setCurrentRow(1)
+    window._queue_load()
+    assert window.scene_script.toPlainText() == "Ngày xửa ngày xưa." and window.base_name.text() == "ech"
+    # hàng đợi đã lưu file, cửa sổ mới đọc lại được
+    assert len(render_queue.RenderQueue(main_window.QUEUE_FILE).jobs) == 2
+
+
+def test_queue_add_cut_needs_clips_and_scene_needs_script(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: told.append(a[1]))
+    window.scene_script.setPlainText("")
+    window._queue_add("scenes")
+    window._queue_add("cut")
+    assert told == ["Thiếu kịch bản", "Thiếu video"] and window.queue_list.count() == 0
