@@ -26,6 +26,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Linh vật slime**: loài "Slime" và 6 mẫu linh vật dựng sẵn (Mầm, Bíp, Dâu, Vương, Cam, Ngọc) trong cửa sổ Tạo nhân vật, phối 8 món đồ: nơ, kính, mũ, khăn, vương miện, tai nghe, mầm lá, nơ cổ.
 - Ảnh bìa YouTube (thumbnail) tự tạo từ cảnh đầu: tiêu đề chữ to + nhân vật.
 - Lưu đệm giọng đọc trong `~/.video_studio/tts_cache`: câu không đổi thì không gọi Edge TTS lại (preview nhanh hơn); các câu mới được tạo 4 câu cùng lúc.
+- **Sửa cảnh nào dựng lại cảnh đó**: mỗi cảnh hoạt hình đã dựng được lưu trong `~/.video_studio/scene_cache`. Dựng lại sau khi sửa kịch bản thì cảnh không đổi được dùng lại, chỉ cảnh có lời, ảnh, nhân vật hoặc giọng thay đổi mới dựng lại; đổi tiêu đề, phụ đề, nhạc nền cũng không phải dựng lại cảnh nào. Đổi cài đặt khung hình, chuyển động, cỡ nhân vật, hoặc chèn/xoá một cảnh (các cảnh phía sau đổi vị trí) thì những cảnh bị ảnh hưởng dựng lại. Bản cập nhật app mới cũng dựng lại từ đầu. Bộ đệm tự dọn cảnh dùng lâu nhất khi quá 2 GB; xoá thư mục đó lúc nào cũng được.
 - Cân bằng âm lượng cả video (EBU R128, `loudnorm` 2 lượt) về mức mục tiêu, mặc định -14 LUFS; chỉnh hoặc tắt ở tab Âm thanh.
 - Trước khi dựng hoạt hình, app báo những dòng `Tên: lời` có tên không khớp nhân vật nào (thường do gõ sai) và hỏi có tiếp tục không.
 - Tự hạ nhạc nền khi có lời đọc; xuất kèm file phụ đề `.srt` để tải lên YouTube; xuất thêm bản Shorts 9:16 cùng lúc với bản 16:9.
