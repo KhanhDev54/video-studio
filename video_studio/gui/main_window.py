@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -25,7 +25,7 @@ from .. import render_queue
 from .. import transcribe
 from ..scenes import check_script, preflight, render_scenes
 from ..settings import RATIO_MARGINS, PresetStore, RenderSettings, fix_portrait_margins
-from .. import offline_tts
+from .. import offline_tts, sfx
 from ..voice import VIETNAMESE_VOICES
 from .voice_preview import VoicePreviewButton
 
@@ -418,6 +418,29 @@ class MainWindow(QMainWindow):
         f.addRow(self.loudness)
         f.addRow("Độ to mục tiêu", self.loudness_target)
         self.loudness.toggled.connect(self.loudness_target.setEnabled)
+        self.sfx_ambience = QCheckBox("Tiếng nền theo cảnh (video hoạt hình)")
+        self.sfx_ambience.setToolTip(
+            "Nền vẽ sẵn tự có tiếng hợp cảnh: rừng có chim hót, bên ao có nước và ếch, biển có sóng, đêm có dế.\n"
+            "Ghi [âm thanh: mưa] (hoặc rừng + mưa, không, tên file) trong cảnh để chọn tiếng khác.\n"
+            "Âm thanh do app tự tạo bằng code, không lấy file của ai.")
+        self.sfx_actions = QCheckBox("Tiếng động tác của nhân vật (nhảy, giật nảy, giận, buồn)")
+        self.sfx_actions.setToolTip("Cần bật chuyển động nhân vật ở tab Hoạt hình")
+        self.sfx_volume = _spin(0, 3, 1.0, 0.1, 1)
+        self.sfx_volume.setToolTip("1 = mức app chọn sẵn (nhỏ hơn lời đọc nhiều); 0 = tắt")
+        sfx_row = QHBoxLayout()
+        sfx_row.addWidget(self.sfx_volume)
+        self.sfx_pick = QComboBox()
+        for key, label in sfx.AMBIENCES.items():
+            self.sfx_pick.addItem(label, key)
+        self.sfx_pick.addItem("Tiếng động tác", "hanh_dong")
+        self.sfx_pick.setToolTip("Chọn một tiếng rồi bấm Nghe thử")
+        sfx_row.addWidget(self.sfx_pick, 1)
+        self.sfx_play = QPushButton("Nghe thử")
+        self.sfx_play.clicked.connect(self._preview_sfx)
+        sfx_row.addWidget(self.sfx_play)
+        f.addRow(self.sfx_ambience)
+        f.addRow(self.sfx_actions)
+        f.addRow("Âm lượng tiếng cảnh", sfx_row)
         tabs.addTab(t, "Âm thanh")
 
         # Hoạt hình theo cảnh
@@ -667,6 +690,9 @@ class MainWindow(QMainWindow):
         s.audio.duck_music = self.duck_music.isChecked()
         s.audio.loudness = self.loudness.isChecked()
         s.audio.loudness_target = self.loudness_target.value()
+        s.audio.sfx_ambience = self.sfx_ambience.isChecked()
+        s.audio.sfx_actions = self.sfx_actions.isChecked()
+        s.audio.sfx_volume = self.sfx_volume.value()
         s.scene.script = self.scene_script.toPlainText()
         s.scene.image_dir = self.scene_dir.text().strip()
         s.scene.seconds_per_scene = self.scene_seconds.value()
@@ -764,6 +790,9 @@ class MainWindow(QMainWindow):
         self.loudness.setChecked(s.audio.loudness)
         self.loudness_target.setValue(s.audio.loudness_target)
         self.loudness_target.setEnabled(s.audio.loudness)
+        self.sfx_ambience.setChecked(s.audio.sfx_ambience)
+        self.sfx_actions.setChecked(s.audio.sfx_actions)
+        self.sfx_volume.setValue(s.audio.sfx_volume)
         self.scene_script.setPlainText(s.scene.script)
         self.scene_dir.setText(s.scene.image_dir)
         self.scene_seconds.setValue(s.scene.seconds_per_scene)
@@ -880,6 +909,20 @@ class MainWindow(QMainWindow):
         self.chime.setEnabled("card" in (intro, outro))
         for w in (self.logo_corner, self.logo_size, self.logo_opacity, self.logo_fade):
             w.setEnabled(self.watermark.isChecked())
+
+    def _preview_sfx(self):
+        """Nghe thử tiếng đang chọn: tạo vài giây (dưới một giây là xong) rồi mở bằng trình phát của máy."""
+        key = self.sfx_pick.currentData()
+        folder = Path(tempfile.gettempdir()) / "vstudio_nghe_thu_am_thanh"
+        folder.mkdir(parents=True, exist_ok=True)
+        self._sfx_count = getattr(self, "_sfx_count", 0) + 1  # tên mới mỗi lần: trình phát có thể giữ file cũ
+        out = folder / f"{key}_{self._sfx_count}.wav"
+        try:
+            sfx.preview(key, out, volume=self.sfx_volume.value())
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Không nghe thử được", str(e))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
 
     def _pick_music(self):
         f, _ = QFileDialog.getOpenFileName(self, "Chọn nhạc nền", "", "Audio (*.mp3 *.m4a *.wav *.aac *.ogg)")

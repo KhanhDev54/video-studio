@@ -27,7 +27,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import (acting, backgrounds, branding, captions, costume, lipsync, offline_tts, scene_cache,
+from . import (acting, backgrounds, branding, captions, costume, lipsync, offline_tts, scene_cache, sfx,
                thumbnail, voice)
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
@@ -59,6 +59,9 @@ class Scene:
     image: Path
     chapter: str | None = None  # dòng "# Tên chương" ở đầu cảnh: mở một chương YouTube
     greeting: bool = False  # cảnh linh vật chào (add_mascot_scenes): quay cận linh vật giữa khung
+    # dòng "[âm thanh: rừng]": khoá tiếng nền (sfx.AMBIENCES), () = tắt, Path = file riêng;
+    # None = theo nền vẽ sẵn của cảnh (sfx.BACKGROUND_AMBIENCE)
+    sound: tuple[str, ...] | Path | None = None
 
     @property
     def text(self) -> str:
@@ -91,9 +94,9 @@ def add_mascot_scenes(scenes: list[Scene], mascot: str, intro: str, outro: str,
                          "(vd. “Mầm = slime xanh lá, mầm lá”). Không cần linh vật thì xoá hai câu chào.")
     out = list(scenes)
     if intro:
-        out.insert(0, Scene((Line(key, intro, "vui"),), scenes[0].image, greeting=True))
+        out.insert(0, Scene((Line(key, intro, "vui"),), scenes[0].image, greeting=True, sound=scenes[0].sound))
     if outro:
-        out.append(Scene((Line(key, outro, "vui"),), scenes[-1].image, greeting=True))
+        out.append(Scene((Line(key, outro, "vui"),), scenes[-1].image, greeting=True, sound=scenes[-1].sound))
     return out
 
 
@@ -200,6 +203,20 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
     scenes: list[Scene] = []
     for n, block in enumerate(blocks, 1):
         lines = block.splitlines()
+        sound: tuple[str, ...] | Path | None = None
+        for row in [r for r in lines if sfx.tag_value(r) is not None]:  # "[âm thanh: ...]" ở dòng nào cũng được
+            lines.remove(row)
+            try:
+                sound = sfx.parse(sfx.tag_value(row))
+            except ValueError as e:
+                raise ValueError(f"Cảnh {n}: {e}") from None
+            if isinstance(sound, Path):
+                if not sound.is_absolute() and folder is not None:
+                    sound = folder / sound
+                if not sound.is_file():
+                    hint = "" if folder is not None or sound.is_absolute() else " Chưa chọn thư mục ảnh ở tab Hoạt hình."
+                    raise ValueError(f"Cảnh {n}: không tìm thấy file âm thanh {sound} (file để cùng thư mục ảnh "
+                                     f"hoặc ghi đường dẫn đầy đủ).{hint}")
         chapter: str | None = None
         while lines and (_CHAPTER.match(lines[0]) or _IMAGE_TAG.match(lines[0]) and len(lines) > 1
                          and _CHAPTER.match(lines[1])):
@@ -236,8 +253,16 @@ def parse_script(script: str, image_dir: str | Path = "", speakers: set[str] | f
             raise ValueError(f"Cảnh {n} chưa có ảnh: ghi [tên_ảnh] hoặc nền vẽ sẵn như [nền: lâu đài] ở dòng "
                              f"đầu, hoặc chọn thư mục ảnh ở tab Hoạt hình.{hint}")
         scenes.append(Scene(_parse_lines(lines, {lipsync.speaker_key(k) for k in speakers}, auto_mood),
-                            image, chapter))
+                            image, chapter, sound=sound))
     return scenes
+
+
+def scene_sound(scene: Scene) -> tuple[str, ...] | Path:
+    """Tiếng nền của cảnh: dòng [âm thanh: ...] nếu có, không thì tiếng hợp với nền vẽ sẵn."""
+    if scene.sound is not None:
+        return scene.sound
+    info = backgrounds.animated_key(scene.image)
+    return sfx.for_background(info[0] if info else None)
 
 
 def script_warnings(script: str, cast_names: list[str]) -> list[str]:
@@ -784,6 +809,8 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         shapes: dict[str, tuple[float, bool, float]] = {}  # nhân vật -> (top, cắt đáy, độ dẻo), đo một lần
         fingerprints = scene_cache.Fingerprints()  # băm file ảnh, giọng, nhân vật một lần mỗi lượt
         reused = 0  # số cảnh dùng lại từ bộ đệm
+        sounds: list[sfx.SceneSound] = []  # tiếng nền từng cảnh (sfx.build_track)
+        hits: list[sfx.Hit] = []  # tiếng động tác: nhảy, giật nảy, rung người, chùng xuống
         voiced = _synthesize_all(scenes, cast, settings, work, progress, cancel) if use_tts else {}
         intro_shift = 1 if scenes and scenes[0].greeting else 0
         for n, scene in enumerate(scenes):
@@ -891,6 +918,21 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             volumes = [_voice_for(sp.line, cast, settings)[3] for sp in spoken]
             characters = ([(narrator.body.parent, None)] if narrator is not None else
                           [(cast[k].character.body.parent, cast[k].faces) for k in names])
+            # 3. Âm thanh theo cảnh: không nằm trong đoạn cảnh đã dựng (trộn lúc ghép) nên bật, tắt
+            # hay đổi tiếng không phải dựng lại cảnh nào.
+            sounds.append(sfx.SceneSound(t, duration, scene_sound(scene) if settings.audio.sfx_ambience else (),
+                                         [(t + sp.start, t + sp.start + sp.duration) for sp in spoken
+                                          if sp.path is not None]))
+            if settings.audio.sfx_actions and sc.character_motion:
+                who = [None] if narrator is not None else names
+                for i, key in enumerate(who):
+                    if sc.camera == "closeup" or scene.greeting or len(who) == 1:
+                        pan = 0.0 if sc.camera == "closeup" or scene.greeting else \
+                            {"left": -0.6, "center": 0.0}.get(sc.character_side, 0.6)
+                    else:
+                        pan = -0.7 + 1.4 * i / (len(who) - 1)
+                    owner = (lambda _l: True) if key is None else (lambda l, k=key: l.speaker == k)
+                    hits += [sfx.Hit(t + a, mood, pan) for a, _b, mood in moves(owner)]
             cache_key = _scene_key(fingerprints, place, scene, pan, duration, spoken, volumes, characters, shots,
                              settings, use_tts, ffmpeg)
             cached = scene_cache.get(cache_key, len(shots), work, f"scene_{n:03d}")
@@ -955,7 +997,13 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
         note = f" ({reused}/{len(scenes)} cảnh không đổi, dùng lại bản đã dựng)" if reused else ""
         bumpers = branding.make_bumpers(ffmpeg, settings, work, cancel)
         progress(0.9, "Ghép cảnh, chèn chữ và nhạc nền" + note)
-        tmp_out = finish_video(ffmpeg, work, parts, t, burned, settings, 1.0 if use_tts else 0, [], cancel,
+        extra: list[tuple[Path, float]] = []
+        if hits or any(x.ambience for x in sounds):
+            progress(0.9, "Tạo âm thanh theo cảnh" + note)
+            track = sfx.build_track(sounds, hits, t, work / "am_thanh_canh.wav", ffmpeg)
+            if track is not None:
+                extra.append((track, settings.audio.sfx_volume))
+        tmp_out = finish_video(ffmpeg, work, parts, t, burned, settings, 1.0 if use_tts else 0, extra, cancel,
                                voice_index=0 if use_tts else None, bubbles=bubbles, bumpers=bumpers)
         shutil.move(str(tmp_out), out_path)
         write_srt(settings, cues, out_path, bumpers.intro_duration)

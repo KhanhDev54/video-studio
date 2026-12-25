@@ -85,6 +85,10 @@ class AudioSettings:
     duck_music: bool = True  # tự hạ nhạc nền khi có lời đọc
     loudness: bool = True  # chuẩn hoá độ to cả video (EBU R128, 2 lượt loudnorm)
     loudness_target: float = -14.0  # LUFS; mức hay dùng cho video đăng mạng
+    # Âm thanh theo cảnh (video hoạt hình, xem sfx.py): app tự tạo, không cần giấy phép
+    sfx_ambience: bool = True  # tiếng nền theo bối cảnh: chim hót, nước, sóng, dế...
+    sfx_actions: bool = True  # tiếng động tác: nhảy, giật nảy, rung người, chùng xuống
+    sfx_volume: float = 1.0  # âm lượng tiếng nền và tiếng động tác (1 = mức app chọn sẵn)
 
 
 @dataclass
