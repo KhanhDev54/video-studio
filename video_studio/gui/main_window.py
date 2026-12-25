@@ -500,6 +500,10 @@ class MainWindow(QMainWindow):
         scene_btns.addWidget(self.scene_preview_btn)
         scene_btns.addWidget(self.scene_export_btn)
         f.addRow("Kịch bản", self.scene_script)
+        write_story = QPushButton("Viết kịch bản từ ý tưởng…")
+        write_story.setToolTip("Gõ ý tưởng như “Hoàng tử ếch, 1 phút”, app viết sẵn lời thoại, hoá trang và nền")
+        write_story.clicked.connect(self._write_story)
+        f.addRow("", write_story)
         f.addRow("Thư mục ảnh", image_row)
         f.addRow("Giây/cảnh (khi tắt voice)", self.scene_seconds)
         f.addRow("Nghỉ sau lời đọc (s)", self.scene_pause)
@@ -943,6 +947,17 @@ class MainWindow(QMainWindow):
             self.char_info.setText(
                 f"Dàn nhân vật: {', '.join(names)}. Viết \"{names[0]}: lời thoại\" trong kịch bản." if names
                 else err or "Không thấy nhân vật nào (mỗi nhân vật là một thư mục con có body.png).")
+
+    def _write_story(self):
+        from .story_dialog import StoryDialog
+
+        dlg = StoryDialog(self, offline=offline_tts.is_offline(self.collect_settings().voice.voice))
+        if not dlg.exec() or not dlg.script().strip():
+            return
+        if self.scene_script.toPlainText().strip() and QMessageBox.question(
+                self, "Thay kịch bản", "Thay kịch bản đang có bằng kịch bản vừa viết?") != QMessageBox.Yes:
+            return
+        self.scene_script.setPlainText(dlg.script())
 
     def _make_character(self):
         from .character_dialog import CharacterDialog
