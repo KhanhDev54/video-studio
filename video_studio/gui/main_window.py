@@ -24,7 +24,9 @@ from ..pipeline import Cancelled, render_batch, render_one
 from .. import transcribe
 from ..scenes import check_script, render_scenes
 from ..settings import PresetStore, RenderSettings
+from .. import offline_tts
 from ..voice import VIETNAMESE_VOICES
+from .voice_preview import VoicePreviewButton
 
 PRESET_DIR = Path.home() / ".video_studio" / "presets"
 
@@ -338,7 +340,7 @@ class MainWindow(QMainWindow):
         f = QFormLayout(t)
         self.voice_on = QCheckBox("Dùng giọng đọc")
         self.voice_source = QComboBox()
-        self.voice_source.addItem("Giọng AI (Edge TTS, cần mạng)", "tts")
+        self.voice_source.addItem("Giọng AI (Edge TTS cần mạng, hoặc giọng offline)", "tts")
         self.voice_source.addItem("File thu âm của bạn", "file")
         voice_file_row = QHBoxLayout()
         self.voice_file = QLineEdit()
@@ -361,12 +363,21 @@ class MainWindow(QMainWindow):
         f.addRow(self.voice_on)
         f.addRow("Nguồn giọng", self.voice_source)
         f.addRow("File thu âm", voice_file_row)
-        f.addRow("Giọng", self.voice_name)
+        self.voice_preview = VoicePreviewButton(lambda: (
+            self.voice_name.currentData(), f"{self.voice_rate.value():+d}%", f"{self.voice_pitch.value():+d}Hz",
+            self.voice_text.toPlainText()))
+        voice_row = QHBoxLayout()
+        voice_row.addWidget(self.voice_name, 1)
+        voice_row.addWidget(self.voice_preview)
+        f.addRow("Giọng", voice_row)
         f.addRow("Tốc độ", self.voice_rate)
         f.addRow("Cao độ", self.voice_pitch)
         f.addRow("Âm lượng", self.voice_volume)
         f.addRow("Lời thoại", self.voice_text)
         f.addRow(QLabel("Với file thu âm, lời thoại chỉ dùng làm phụ đề (chia đều theo độ dài file)."))
+        f.addRow(QLabel("Giọng \"offline\" chạy trên máy, không cần mạng. Lần đầu dùng, app tải mô hình về "
+                        f"(Mai: {offline_tts.VAIS1000.size_mb} MB; Ngọc Lan, Minh Anh, Quang Huy, Thu Hà, Yến Nhi "
+                        f"dùng chung một bộ {offline_tts.CSA5.size_mb} MB)."))
         self.voice_source.currentIndexChanged.connect(self._update_voice_source)
         tabs.addTab(t, "Voice")
 
@@ -877,6 +888,7 @@ class MainWindow(QMainWindow):
         tts = self.voice_source.currentData() == "tts"
         self.voice_name.setEnabled(tts)
         self.voice_rate.setEnabled(tts)
+        self.voice_preview.setEnabled(tts)
         self.voice_file.setEnabled(not tts)
 
     def _open_out_dir(self):

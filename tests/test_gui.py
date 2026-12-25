@@ -329,3 +329,44 @@ def test_brand_settings_roundtrip(window):
     assert window.collect_settings() == s
     assert window.intro_file.isEnabled() and not window.outro_file.isEnabled()
     assert window.outro_text.isEnabled() and not window.logo_corner.isEnabled()
+
+
+def test_voice_preview_button_plays_selected_voice(window, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from video_studio import voice
+
+    seen, opened = {}, []
+
+    def fake(text, name, rate, out, pitch="+0Hz", **kw):
+        seen.update(text=text, name=name, rate=rate, pitch=pitch)
+        open(out, "wb").write(b"mp3")
+        return []
+
+    monkeypatch.setattr(voice, "synthesize", fake)
+    btn = window.voice_preview
+    btn._open = opened.append
+    window.voice_name.setCurrentIndex(window.voice_name.findData("vi-VN-QuangHuyOffline"))
+    window.voice_rate.setValue(10)
+    window.voice_text.setPlainText("")
+    btn.click()
+    btn.thread.join(5)
+    for _ in range(50):
+        QApplication.processEvents()
+        if opened:
+            break
+    assert seen == dict(text=voice_preview_sample(), name="vi-VN-QuangHuyOffline", rate="+10%", pitch="+0Hz")
+    assert opened and opened[0].is_file() and btn.isEnabled()
+
+
+def voice_preview_sample():
+    from video_studio.gui.voice_preview import SAMPLE
+    return SAMPLE
+
+
+def test_preview_sample_text_is_short():
+    from video_studio.gui.voice_preview import sample_text
+    long = "Câu một rất dài về sản phẩm này. " * 20
+    out = sample_text(long)
+    assert out.endswith(".") and len(out) <= 200
+    assert sample_text("  Xin   chào ") == "Xin chào"
