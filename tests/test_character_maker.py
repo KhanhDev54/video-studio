@@ -75,10 +75,12 @@ def test_moods_change_face_and_blink_matches(kind, mood):
 
 
 def test_mascots_are_slimes_with_moods(tmp_path):
-    assert len(cm.MASCOTS) == 6
+    assert len(cm.MASCOTS) == 11
     for name in cm.MASCOTS:
         s = cm.mascot_spec(name)
-        assert s.kind == "slime" and s.accessory in cm.ACCESSORIES
+        assert s.kind == "slime" and all(a in cm.ACCESSORIES for a in cm.accessory_items(s))
+        assert cm.mascot_label(name).startswith(f"Slime {name} (")
+    assert cm.mascot_label("Bút") == "Slime Bút (mũ lưỡi trai + khăn quàng đỏ)"
     folder = cm.make_character(cm.mascot_spec("Mầm"), tmp_path)
     from video_studio import lipsync
     char = lipsync.Character.load(folder)
@@ -229,3 +231,28 @@ def test_hand_drawn_face_is_skin_for_every_hair():
            if nt.render(nt.svg({**nt.default_parts(), "hair": h}, colors, skip={"lips"}), nt.SIZE)
            .pixelColor(x, y).name() != "#c68642"]
     assert not bad
+
+
+@pytest.mark.parametrize("kind", ["slime", "meo", "nguoi"])
+@pytest.mark.parametrize("item, xy, layer", [
+    ("mu_luoi_trai", (300, 180), "rig_top"), ("mu_tot_nghiep", (200, 88), "rig_top"),
+    ("mu_dau_bep", (300, 60), "rig_top"), ("khan_quang_do", (270, 560), "rig_face"),
+    ("ca_vat", (300, 600), "rig_face"), ("kinh_ram", (cm.EYE_L, cm.EYE_Y), "rig_face"),
+    ("tap_de", None, "rig_base"),
+])
+def test_school_and_city_items_are_drawn(kind, item, xy, layer):
+    """Món hoá trang đời thường vẽ đúng chỗ, nằm đúng lớp của khung động."""
+    plain = cm.CharacterSpec(kind=kind, color="#8BC34A", accent="#FFFFFF")
+    dressed = cm.CharacterSpec(kind=kind, color="#8BC34A", accent="#FFFFFF", accessory=item)
+    if xy is None:  # tạp dề: túi trước ở giữa thân
+        xy = (300, 735 if kind == "slime" else 670)
+        dy = 0
+    else:
+        dy = cm.face_offset(dressed)
+    a, b = cm.preview(plain), cm.preview(dressed)
+    x, y = xy[0], int(xy[1] + dy)
+    assert a.pixelColor(x, y) != b.pixelColor(x, y)
+    rig = cm.rig_layers(dressed)
+    assert rig[layer].pixelColor(x, y).alpha() > 0
+    if item == "kinh_ram":  # chớp mắt không xoá kính râm
+        assert cm.draw_blink(dressed).pixelColor(x, y).alpha() > 0
