@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..media import VIDEO_EXTS, find_videos
 from ..pipeline import Cancelled, render_batch, render_one
+from .. import render_queue
 from .. import transcribe
 from ..scenes import check_script, render_scenes
 from ..settings import PresetStore, RenderSettings
@@ -29,6 +30,7 @@ from ..voice import VIETNAMESE_VOICES
 from .voice_preview import VoicePreviewButton
 
 PRESET_DIR = Path.home() / ".video_studio" / "presets"
+QUEUE_FILE = render_queue.QUEUE_FILE
 
 STYLE = """
 QWidget { background: #1e1f24; color: #e6e6e6; font-size: 13px; }
@@ -123,6 +125,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"Video Studio v{__version__}")
         self.resize(1400, 860)
         self.presets = PresetStore(PRESET_DIR)
+        self.queue = render_queue.RenderQueue(QUEUE_FILE)
         self.thread: QThread | None = None
         self.cancel = threading.Event()
         self.close_wait_ms = 5000  # chờ luồng dựng dừng khi đóng cửa sổ
@@ -136,6 +139,11 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(splitter)
         self.apply_settings(RenderSettings())
         self._refresh_presets()
+        self._refresh_queue()
+        if self.queue.skipped:
+            self.status.setText(f"Bỏ qua {self.queue.skipped} việc hỏng trong file hàng đợi {QUEUE_FILE}")
+        elif self.queue.pending_count():
+            self.status.setText(f"Hàng đợi còn {self.queue.pending_count()} video chờ dựng (tab Hàng đợi)")
 
     # ---------- bố cục ----------
     def _build_left(self) -> QWidget:
@@ -575,6 +583,8 @@ class MainWindow(QMainWindow):
         self.watermark.toggled.connect(self._update_brand)
         tabs.addTab(t, "Kênh")
 
+        tabs.addTab(self._build_queue_tab(), "Hàng đợi")
+
         # Preset
         t = QWidget()
         f = QFormLayout(t)
@@ -973,7 +983,8 @@ class MainWindow(QMainWindow):
         self.thread.start()
 
     def _busy(self, busy: bool):
-        for b in (self.export_btn, self.preview_btn, self.scene_export_btn, self.scene_preview_btn):
+        for b in (self.export_btn, self.preview_btn, self.scene_export_btn, self.scene_preview_btn,
+                  self.queue_run_btn):
             b.setEnabled(not busy)
         self.stop_btn.setEnabled(busy)
 
@@ -1053,16 +1064,8 @@ class MainWindow(QMainWindow):
         s = self.collect_settings()
         if not self._script_ok(s):
             return
-        out_dir = Path(self.out_dir.text())
         base = self.base_name.text().strip() or "video"
-        out, i = out_dir / f"{base}_hoathinh.mp4", 2
-        while out.exists() or out.with_name(out.stem + "_shorts.mp4").exists():  # không ghi đè
-            out, i = out_dir / f"{base}_hoathinh_{i}.mp4", i + 1
-        jobs = [(s, out)]
-        if s.scene.also_shorts and s.output.width >= s.output.height:
-            shorts = RenderSettings.from_dict(s.to_dict())
-            shorts.output.width, shorts.output.height = 1080, 1920
-            jobs.append((shorts, out.with_name(out.stem + "_shorts.mp4")))
+        jobs = render_queue.scene_outputs(s, self.out_dir.text(), base)  # không ghi đè file đã có
 
         def job(progress, cancel):
             done = []
@@ -1074,6 +1077,162 @@ class MainWindow(QMainWindow):
 
         self._start(job, lambda paths: self.status.setText("Đã xuất " + ", ".join(str(p) for p in paths)),
                     need_clips=False)
+
+    # ---------- hàng đợi dựng ----------
+    def _build_queue_tab(self) -> QWidget:
+        t = QWidget()
+        lay = QVBoxLayout(t)
+        info = QLabel("Xếp nhiều video rồi dựng lần lượt, ví dụ để chạy qua đêm. Mỗi việc giữ nguyên cài đặt "
+                      "lúc thêm (kịch bản, giọng, kênh, thư mục và tên file). Việc lỗi được ghi lại và hàng "
+                      "đợi chạy tiếp việc sau. Hàng đợi tự lưu, tắt app mở lại vẫn còn.")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        row = QHBoxLayout()
+        add_scene = QPushButton("+ Thêm video hoạt hình")
+        add_scene.setToolTip("Thêm kịch bản và cài đặt đang có trên các tab vào cuối hàng đợi")
+        add_scene.clicked.connect(lambda: self._queue_add("scenes"))
+        add_cut = QPushButton("+ Thêm video cắt ghép")
+        add_cut.setToolTip("Thêm danh sách video nguồn, số video và cài đặt hiện tại vào cuối hàng đợi")
+        add_cut.clicked.connect(lambda: self._queue_add("cut"))
+        row.addWidget(add_scene)
+        row.addWidget(add_cut)
+        lay.addLayout(row)
+        self.queue_list = QListWidget()
+        self.queue_list.setWordWrap(True)
+        self.queue_list.itemDoubleClicked.connect(lambda *_: self._queue_load())
+        lay.addWidget(self.queue_list, 1)
+        row = QHBoxLayout()
+        buttons = (("Lên", lambda: self._queue_move(-1), "Dựng sớm hơn"),
+                   ("Xuống", lambda: self._queue_move(1), "Dựng muộn hơn"),
+                   ("Dựng lại", self._queue_retry, "Đưa việc lỗi hoặc đã xong về hàng chờ"),
+                   ("Mở cài đặt", self._queue_load,
+                    "Đưa cài đặt của việc này lên các tab để xem hoặc sửa (rồi thêm lại thành việc mới)"))
+        for text, slot, tip in buttons:
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        remove = QPushButton("Xoá")
+        remove.setObjectName("stop")
+        remove.clicked.connect(self._queue_remove)
+        row.addWidget(remove)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        self.queue_run_btn = QPushButton("▶  Chạy hàng đợi")
+        self.queue_run_btn.setObjectName("export")
+        self.queue_run_btn.clicked.connect(self._queue_run)
+        clear = QPushButton("Xoá việc đã xong/lỗi")
+        clear.clicked.connect(self._queue_clear)
+        row.addWidget(self.queue_run_btn, 1)
+        row.addWidget(clear)
+        lay.addLayout(row)
+        self.queue_info = QLabel()
+        self.queue_info.setWordWrap(True)
+        lay.addWidget(self.queue_info)
+        return t
+
+    def _refresh_queue(self, *_):
+        jobs = self.queue.snapshot()
+        current = self._queue_selected()
+        ids = [self.queue_list.item(i).data(Qt.UserRole) for i in range(self.queue_list.count())]
+        if ids != [j.id for j in jobs]:  # đổi số việc hoặc thứ tự: vẽ lại, giữ việc đang chọn
+            self.queue_list.clear()
+            for job in jobs:
+                self.queue_list.addItem("")
+                self.queue_list.item(self.queue_list.count() - 1).setData(Qt.UserRole, job.id)
+            for i, job in enumerate(jobs):
+                if job.id == current:
+                    self.queue_list.setCurrentRow(i)
+        for i, job in enumerate(jobs):  # chỉ đổi trạng thái thì sửa chữ tại chỗ, không mất việc đang chọn
+            item = self.queue_list.item(i)
+            item.setText(job.describe())
+            item.setToolTip("\n".join(job.outputs) or job.message)
+        counts = {st: sum(j.status == st for j in jobs) for st in render_queue.STATUSES}
+        self.queue_info.setText(f"{len(jobs)} việc: {counts['pending']} chờ, {counts['running']} đang dựng, "
+                                f"{counts['done']} xong, {counts['failed']} lỗi. Lưu tại: {QUEUE_FILE}")
+
+    def _queue_selected(self) -> str | None:
+        item = self.queue_list.currentItem()
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def _queue_add(self, kind: str):
+        s = self.collect_settings()
+        clips: list[str] = []
+        if kind == "cut":
+            clips = self.clips()
+            if not clips:
+                QMessageBox.information(self, "Thiếu video", "Hãy chọn ít nhất một video nguồn.")
+                return
+        else:
+            if not s.scene.script.strip():
+                QMessageBox.information(self, "Thiếu kịch bản", "Hãy viết kịch bản ở tab Hoạt hình trước.")
+                return
+            if not self._script_ok(s):
+                return
+        job = self.queue.add(kind, s, self.out_dir.text(), self.base_name.text(), clips=clips,
+                             count=self.count.value())
+        self._refresh_queue()
+        self.status.setText(f"Đã thêm “{job.label}” vào hàng đợi ({self.queue.pending_count()} video chờ)")
+
+    def _queue_move(self, step: int):
+        job_id = self._queue_selected()
+        if job_id and self.queue.move(job_id, step):
+            self._refresh_queue()
+
+    def _queue_retry(self):
+        job_id = self._queue_selected()
+        if job_id and self.queue.retry(job_id):
+            self._refresh_queue()
+
+    def _queue_remove(self):
+        job_id = self._queue_selected()
+        if not job_id:
+            return
+        if not self.queue.remove(job_id):
+            QMessageBox.information(self, "Hàng đợi", "Việc này đang dựng. Bấm Dừng trước rồi xoá.")
+            return
+        self._refresh_queue()
+
+    def _queue_clear(self):
+        self.queue.clear_finished()
+        self._refresh_queue()
+
+    def _queue_load(self):
+        job_id = self._queue_selected()
+        job = next((j for j in self.queue.snapshot() if j.id == job_id), None)
+        if job is None:
+            return
+        try:
+            self.apply_settings(job.render_settings())
+        except (ValueError, TypeError) as e:
+            QMessageBox.warning(self, "Hàng đợi", f"Không mở được cài đặt của việc này: {e}")
+            return
+        self.out_dir.setText(job.out_dir)
+        self.base_name.setText(job.base_name)
+        if job.kind == "cut":
+            self.clip_list.clear()
+            self.clip_list.addItems(job.clips)
+            self.count.setValue(job.count)
+        self.status.setText(f"Đã mở cài đặt của “{job.label}”")
+
+    def _queue_run(self):
+        if not self.queue.pending_count():
+            QMessageBox.information(self, "Hàng đợi", "Không có video nào đang chờ dựng.")
+            return
+        queue = self.queue
+
+        def job(progress, cancel):
+            return list(queue.run(progress, cancel))
+
+        def done(result):
+            ok, failed = result
+            self._refresh_queue()
+            self.status.setText(f"Hàng đợi xong: {ok} video dựng xong, {failed} lỗi"
+                                + (" (xem lỗi trong tab Hàng đợi)" if failed else ""))
+
+        self._start(job, done, need_clips=False)
+        self.worker.progress.connect(self._refresh_queue)
+        self.worker.failed.connect(self._refresh_queue)
 
     def closeEvent(self, event):
         self.cancel.set()

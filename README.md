@@ -40,6 +40,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Chương YouTube**: trong kịch bản hoạt hình, dòng `# Tên chương` ở đầu cảnh mở một chương. App ghi `<tên video>_chuong.txt` (vd. `00:00 Mở đầu`, `01:25 Gặp bạn mới`) để dán vào mô tả video. Theo hướng dẫn của YouTube (nên kiểm tra lại vì có thể thay đổi), cần ít nhất 3 chương, chương đầu ở 00:00 và mỗi chương dài từ 10 giây.
 - Preset lưu thành JSON trong `~/.video_studio/presets`.
 - Xuất hàng loạt N phiên bản (mỗi bản một cách cắt khác), có nút dừng và preview nhanh độ phân giải thấp.
+- **Hàng đợi dựng** (tab Hàng đợi): viết xong một kịch bản thì bấm "+ Thêm video hoạt hình" (hoặc "+ Thêm video cắt ghép" cho danh sách footage đang chọn), đổi sang kịch bản khác rồi thêm tiếp, cuối cùng bấm "Chạy hàng đợi" để app dựng lần lượt, ví dụ để qua đêm. Mỗi việc giữ nguyên cài đặt lúc thêm (kịch bản, giọng, nhân vật, kênh, thư mục và tên file); tên file được chọn lúc bắt đầu dựng nên không ghi đè video đã có. Một việc lỗi (thiếu ảnh, mất mạng khi gọi Edge TTS...) được ghi lỗi cạnh việc đó và hàng đợi chạy tiếp việc sau; sửa xong bấm "Dựng lại". Đổi thứ tự bằng Lên/Xuống, thêm việc mới ngay trong lúc đang chạy cũng được. "Mở cài đặt" (hoặc bấm đúp) đưa cài đặt của một việc lên các tab để xem lại. Hàng đợi tự lưu vào `~/.video_studio/queue.json`: tắt app hay mất điện giữa chừng thì mở lại vẫn còn, việc đang dựng dở trở về hàng chờ và dựng lại từ đầu (cảnh đã dựng được lấy lại từ bộ đệm cảnh). Bấm Dừng cũng vậy.
 
 ## Cài đặt
 
@@ -167,6 +168,7 @@ GitHub Actions (`.github/workflows/tests.yml`) chạy toàn bộ test trên Wind
 | `video_studio/scenes.py` | Hoạt hình theo cảnh: đọc kịch bản (cả biểu cảm), ảnh chuyển động, động tác, máy quay cận, ghép cảnh |
 | `video_studio/thumbnail.py` | Ảnh bìa YouTube |
 | `video_studio/branding.py` | Nhận diện kênh: logo góc, màn mở đầu/kết thúc tự tạo hoặc từ file |
+| `video_studio/render_queue.py` | Hàng đợi dựng: lưu danh sách việc, dựng lần lượt, việc lỗi không chặn việc sau |
 | `video_studio/selftest.py` | Tự kiểm tra bản đóng gói (`VideoStudio.exe --selftest kq.json`) |
 | `video_studio/character_maker.py` | Tạo nhân vật: vẽ thân, 9 khẩu hình, mắt nhắm, mắt liếc, biểu cảm, linh vật slime bằng QPainter |
 | `video_studio/notionists.py` | Ráp nhân vật nét vẽ tay từ `assets/notionists.json` (CC0, xuất bằng `tools/export_notionists.mjs`) |
