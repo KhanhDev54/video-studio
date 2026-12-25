@@ -218,6 +218,18 @@ def margins_for(settings: "RenderSettings", width: int, height: int) -> None:
         settings.title.margin_v, settings.subtitle.margin_v = new
 
 
+def fix_portrait_margins(settings: "RenderSettings") -> bool:
+    """Preset khung ngang/vuông lưu từ bản cũ (trước khi lề tự đổi theo khung) còn nguyên lề mặc định
+    của khung dọc, làm phụ đề lơ lửng giữa hình: đổi sang lề mặc định của khung đó. Trả True nếu đổi."""
+    key = f"{settings.output.width}x{settings.output.height}"
+    if key == "1080x1920" or key not in RATIO_MARGINS:
+        return False
+    if (settings.title.margin_v, settings.subtitle.margin_v) != RATIO_MARGINS["1080x1920"]:
+        return False
+    settings.title.margin_v, settings.subtitle.margin_v = RATIO_MARGINS[key]
+    return True
+
+
 LOGO_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 BUMPER_MODES = ("none", "card", "file")
 X264_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}

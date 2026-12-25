@@ -445,3 +445,15 @@ def test_queue_add_refuses_script_that_would_fail_overnight(window, monkeypatch)
     window._queue_add("scenes")
     assert window.queue_list.count() == 0 and len(told) == 2
     assert "[nền: lâu đài]" in told[0] and "linh vật" in told[1]
+
+
+def test_old_landscape_preset_gets_landscape_caption_margins(window):
+    from video_studio.settings import RenderSettings
+    old = RenderSettings()  # preset 16:9 lưu từ bản cũ: còn lề mặc định của khung dọc
+    old.output.width, old.output.height = 1920, 1080
+    window.presets.save("cũ", old)
+    window._refresh_presets()
+    window.preset_combo.setCurrentText(window.presets.stored_name("cũ"))
+    window._load_preset()
+    assert (window.title_margin.value(), window.sub_margin.value()) == (60, 70)
+    assert "khung hình này" in window.status.text()

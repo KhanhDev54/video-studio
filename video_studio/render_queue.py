@@ -101,7 +101,10 @@ class QueueJob:
     def describe(self) -> str:
         """Một dòng cho danh sách: trạng thái, loại, tên, kết quả hoặc lỗi."""
         text = f"{STATUS_ICONS[self.status]} [{KIND_LABELS[self.kind]}] {self.label or self.base_name}"
-        if self.kind == "cut" and self.count > 1:
+        if self.label and self.label != self.base_name:  # hai việc cùng tiêu đề vẫn phân biệt được
+            text += f" ({self.base_name})"
+        silence = self.settings.get("cut", {}).get("remove_silence", False)  # chỉ có một cách cắt
+        if self.kind == "cut" and self.count > 1 and not silence:
             text += f" ×{self.count}"
         if self.status == DONE:
             took = _duration(self.finished - self.started)
