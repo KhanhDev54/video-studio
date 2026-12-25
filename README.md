@@ -20,6 +20,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 - **Tự diễn theo lời**: khi bật chuyển động nhân vật, người nói tự gật đầu khi đồng ý ("Ừ", "Vâng", "Đúng rồi"), lắc đầu khi phủ định ("Không", "Chẳng", "Đừng"), nghiêng đầu nhún vai khi hỏi, đưa tay lên cằm khi suy nghĩ ("Hmm", "...", "để xem"), nhấn một nhịp ở từ trước dấu `!` hoặc viết HOA. Người nghe gật nhẹ cuối câu kể, nghiêng đầu khi nghe hỏi, giật mình khi bị quát. Tay xoay dần sang tư thế mới và mặt đổi trong một cái chớp mắt nên không bị giật.
 - **Hoá trang theo kịch bản**: dòng `Ếch = slime xanh lá, mắt ếch, vương miện` tự tạo nhân vật đúng mô tả (màu, trang phục, mắt, giọng), hợp cho truyện cổ tích như Hoàng tử ếch.
 - **Bộ nền truyện cổ tích**: ghi `[nền: lâu đài]` ở đầu cảnh thay cho tên ảnh. Có 7 nền vẽ sẵn: lâu đài, khu rừng, bên ao (có giếng), làng quê, trong cung điện, bờ biển, đêm trăng; vẽ đúng khung dọc hay ngang của video. Khi bật chuyển động nhân vật, nền còn có cảnh động: mây trôi, cánh hoa và lá bay, bụi nắng trong cung điện, đom đóm ban đêm, đốm sáng lấp lánh trên mặt nước.
+- **Âm thanh theo cảnh** (tab Âm thanh, video hoạt hình): mỗi nền vẽ sẵn tự có tiếng nền hợp cảnh: khu rừng có chim hót và gió lùa lá, bên ao có nước róc rách, ếch kêu, bờ biển có sóng vỗ và hải âu, đêm trăng có dế kêu và cú gáy, lâu đài có gió và cờ bay, cung điện có tiếng phòng rộng và đài phun nước. Khi bật chuyển động nhân vật, động tác có tiếng khớp đúng lúc: vui nhảy có tiếng "búp" bật lên và "bịch" chạm đất, ngạc nhiên có tiếng "boing", giận rung người có tiếng "rrr", buồn có hai nốt trượt xuống; tiếng lệch trái phải theo chỗ nhân vật đứng. Tiếng nền nhỏ hơn lời đọc nhiều và tự nhỏ thêm khi có lời. Ghi `[âm thanh: mưa]` trong cảnh để chọn tiếng khác (xem mục Kịch bản). Mọi tiếng đều do app tự tạo bằng code lúc dựng, không lấy file thu âm của ai, nên không cần giấy phép và không bị Content ID nhận nhầm là nhạc của người khác. Bật, tắt hay đổi âm lượng không phải dựng lại cảnh nào. Bấm **Nghe thử** cạnh ô âm lượng để nghe từng tiếng.
 - **Nét vẽ mềm mịn**: nhân vật app tự vẽ được tô khối (sáng ở trên, tối dần ra mép), viền mảnh cùng tông màu, slime có bóng thạch và bóng đổ mờ, mắt có chiều sâu, vương miện bo tròn có đá quý. Nhân vật đã lưu trước đây giữ nguyên hình; mở lại trong cửa sổ Tạo nhân vật rồi lưu là có nét mới. Muốn nét cũ thì sửa `"style"` trong mục `tao_boi_app` của `nhanvat.json` thành `"classic"` (hoặc `"sticker"` cho kiểu hình dán) rồi mở lại và lưu nhân vật.
 - **Đồ đội đầu, váy và tóc đung đưa**: vương miện, mũ, nơ, mầm lá nằm ở lớp riêng và đung đưa theo quán tính khi nhân vật lắc đầu, nghiêng người hay nhảy; váy xoè lắc theo đà và xoè ra khi chạm đất; lọn tóc gợn sóng lắc quanh gốc tóc. Mắt nét mềm mịn có tròng mắt viền, con ngươi, hai đốm sáng và kẻ mí; lòng miệng tô khối; tóc gợn sóng có sợi.
 - **Linh vật chào mở đầu và kết thúc**: điền câu chào (vd. "Chào các bạn, mình là Mầm đây!") và câu kết (vd. "Nhớ bấm đăng ký kênh nhé!"), app tự thêm cảnh linh vật vui vẻ vẫy tay nói câu đó ở đầu và cuối video.
@@ -106,6 +107,16 @@ Dòng không có tên nối tiếp lời của dòng trước; `Kể:` là lời
 **Máy quay** "Cận người nói + ô người nghe": trong cảnh có từ hai nhân vật, mỗi lượt lời là một cú máy cận người đang nói (to, giữa khung), người vừa nói trước đó (hoặc sắp nói) hiện trong ô nhỏ góc trên phải. Lời người dẫn chuyện quay toàn cảnh. Câu ngắn của người được quay cận hiện thành bong bóng lời phía trên đầu và không lặp lại ở phụ đề (file `.srt` vẫn đủ mọi câu).
 
 **Nền vẽ sẵn**: thay dòng `[tên_ảnh]` ở đầu cảnh bằng `[nền: <tên nền>]`, với tên nền là một trong: lâu đài, khu rừng, bên ao (hoặc bên giếng), làng quê, trong cung điện, bờ biển, đêm trăng. Gõ không dấu cũng được (`[nen: lau dai]`). Nền được vẽ đúng kích thước video và để trống phần dưới cho nhân vật đứng.
+
+**Âm thanh theo cảnh**: cảnh dùng nền vẽ sẵn tự có tiếng nền hợp cảnh; ảnh bạn tự chọn thì không có, trừ khi ghi dòng `[âm thanh: ...]` ở bất kỳ dòng nào trong cảnh (thường ngay dưới dòng nền/ảnh). Dòng này chỉ áp dụng cho cảnh đó:
+
+```text
+[nền: lâu đài]
+[âm thanh: mưa + gió]
+Kể: Đêm ấy trời đổ mưa to.
+```
+
+Tiếng có sẵn: rừng, bên ao (cũng gõ `nước`, `ếch`), suối, biển (`sóng`), đêm (`dế`), làng quê, công viên, ngoài lâu đài, trong cung điện, trong nhà (`phòng`, `lớp học`, đồng hồ tích tắc), thành phố (`xe cộ`), mưa, gió. Gộp nhiều tiếng bằng `+`, `,` hoặc `và`; gõ không dấu cũng được. `[âm thanh: không]` tắt tiếng nền ở cảnh đó. `[âm thanh: tieng_chuong.mp3]` dùng file của bạn (để trong thư mục ảnh hoặc ghi đường dẫn đầy đủ), file ngắn được lặp cho đủ cảnh; file này bạn cần có quyền sử dụng. Tên tiếng sai được báo trước khi dựng. Cảnh linh vật chào dùng tiếng của cảnh đầu/cuối truyện.
 
 **Hoá trang theo kịch bản**: thêm dòng `Tên = mô tả` (thường ở đầu kịch bản) để app tự tạo nhân vật, không cần mở cửa sổ Tạo nhân vật:
 
