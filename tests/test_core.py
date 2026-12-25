@@ -223,3 +223,27 @@ def test_group_words_leaves_no_single_word_at_end_of_phrase():
     words = [captions.Cue(i, i + 1, w) for i, w in enumerate("Tôi sẽ lặn xuống lấy giúp nàng. Vâng!".split())]
     lines = captions.group_words(words, max_words=6)
     assert [l.text for l in lines] == ["Tôi sẽ lặn xuống", "lấy giúp nàng.", "Vâng!"]
+
+
+def test_highlight_word_draws_one_event_per_word_and_keeps_color_through_gaps():
+    s = RenderSettings()
+    s.subtitle.highlight_word = True
+    s.subtitle.highlight_color = "#00FF00"
+    words = [captions.Cue(0.2, 0.5, "Xin"), captions.Cue(0.6, 0.9, "chào"), captions.Cue(1.0, 1.4, "{bạn}")]
+    (line,) = captions.group_words(words, max_words=6)
+    assert line.words == tuple(words)
+    line = captions.Cue(0.0, 1.4, line.text, line.words)  # dòng hiện sớm hơn từ đầu tiên
+    ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [line.shifted(1.0)])
+    subs = [l for l in ass.splitlines() if ",Sub," in l]
+    assert len(subs) == 4  # cả dòng một màu trước từ đầu, rồi mỗi từ một lần được tô
+    assert subs[0].startswith("Dialogue: 0,0:00:01.00,0:00:01.20,") and subs[0].endswith(",Xin chào \\{bạn\\}")
+    assert "0:00:01.20,0:00:01.60," in subs[1]  # "Xin" giữ màu tới lúc "chào" bắt đầu
+    assert subs[2].endswith("Xin {\\1c&H0000FF00&\\fscx112\\fscy112}chào{\\r} \\{bạn\\}")
+    assert "0:00:02.00,0:00:02.40," in subs[3]
+
+
+def test_highlight_word_falls_back_to_plain_line_without_word_times():
+    s = RenderSettings()
+    s.subtitle.highlight_word = True
+    ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [captions.Cue(0, 2, "từ file srt")])
+    assert [l for l in ass.splitlines() if ",Sub," in l] == ["Dialogue: 0,0:00:00.00,0:00:02.00,Sub,,0,0,0,,từ file srt"]

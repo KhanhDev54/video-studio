@@ -18,6 +18,13 @@ class Cue:
     start: float
     end: float
     text: str
+    # Mốc từng từ trong dòng (để tô từ đang đọc); trống khi không biết, vd. phụ đề từ file .srt.
+    words: tuple["Cue", ...] = ()
+
+    def shifted(self, offset: float) -> "Cue":
+        """Cùng dòng phụ đề, lùi (hoặc tiến) mọi mốc thời gian, kể cả mốc từng từ."""
+        return Cue(self.start + offset, self.end + offset, self.text,
+                   tuple(w.shifted(offset) for w in self.words))
 
 
 def group_words(words: list[Cue], max_words: int) -> list[Cue]:
@@ -37,7 +44,7 @@ def group_words(words: list[Cue], max_words: int) -> list[Cue]:
             n = len(phrase) // count + (k < len(phrase) % count)  # dòng đầu dài hơn khi chia lẻ
             chunks.append(phrase[i:i + n])
             i += n
-        lines += [Cue(c[0].start, c[-1].end, " ".join(x.text for x in c)) for c in chunks]
+        lines += [Cue(c[0].start, c[-1].end, " ".join(x.text for x in c), tuple(c)) for c in chunks]
     return lines
 
 
@@ -233,6 +240,27 @@ def _bubble_events(width: int, height: int, b: Bubble, font_size: int) -> list[s
             f"\\1c&H2B2BE5&{pop}}}{body}"]
 
 
+def _karaoke_events(c: Cue, end: float, highlight: str) -> list[str]:
+    """Dòng phụ đề tô màu từ đang đọc (kiểu phụ đề Shorts): mỗi từ một sự kiện, từ đó đổi màu và
+    to lên một chút. Từ giữ màu tới khi từ sau bắt đầu, nên khoảng nghỉ giữa hai từ không nhấp nháy.
+    Trước từ đầu tiên thì hiện cả dòng một màu."""
+    words = [w for w in c.words if w.text.strip()]
+    texts = [_escape(w.text) for w in words]
+    out = []
+    if words[0].start > c.start + 0.01:
+        out.append((c.start, words[0].start, " ".join(texts)))
+    color = _ass_color(highlight) + "&"
+    for i, w in enumerate(words):
+        t1 = words[i + 1].start if i + 1 < len(words) else c.end
+        start = max(w.start, c.start)
+        if t1 - start < 0.01:
+            continue
+        body = " ".join(f"{{\\1c{color}\\fscx112\\fscy112}}{t}{{\\r}}" if k == i else t
+                        for k, t in enumerate(texts))
+        out.append((start, t1, body))
+    return [f"Dialogue: 0,{_ts(a)},{_ts(min(b, end))},Sub,,0,0,0,,{body}" for a, b, body in out if a < end]
+
+
 def build_ass(width: int, height: int, duration: float, title: TitleSettings,
               subtitle: SubtitleSettings, cues: list[Cue], bubbles: list[Bubble] = ()) -> str:
     def style(name, s, align):
@@ -263,7 +291,11 @@ def build_ass(width: int, height: int, duration: float, title: TitleSettings,
         lines.append(f"Dialogue: 1,{_ts(0)},{_ts(duration)},Title,,0,0,0,,{_escape(title.text.strip())}")
     if subtitle.enabled:
         for c in cues:
-            if c.text.strip() and c.start < duration:
+            if not (c.text.strip() and c.start < duration):
+                continue
+            if subtitle.highlight_word and any(w.text.strip() for w in c.words):
+                lines += _karaoke_events(c, duration, subtitle.highlight_color)
+            else:
                 lines.append(f"Dialogue: 0,{_ts(c.start)},{_ts(min(c.end, duration))},Sub,,0,0,0,,{_escape(c.text)}")
     for b in bubbles:
         if b.text.strip() and b.start < duration:
