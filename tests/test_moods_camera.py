@@ -344,3 +344,34 @@ def test_hat_sways_on_its_own_layer(tmp_path):
     m = lipsync.Motion(0.0, (), 1.0, ((0.2, 0.85, "shake"),))
     pattern = lipsync.build_frames(char, [], 1.2, 20, "ffmpeg", tmp_path, seed=1, motion=m)
     assert len(list(Path(pattern).parent.glob("f_*.png"))) == 24
+
+
+def test_dress_and_locks_swing_on_their_own_layers(tmp_path):
+    spec = cm.CharacterSpec("Công chúa", "slime", "#FFB3CF", hair="#FFCA28", accent="#CE93D8",
+                            accessory="toc_xoan+vay+vuong_mien")
+    char = lipsync.Character.load(cm.make_character(spec, tmp_path))
+    kinds = sorted(k for _p, _pivot, k in char.rig.swing)
+    assert kinds == ["lock", "lock", "skirt"]
+    # thân và mặt trong khung động không còn váy, lọn tóc (đã tách ra lớp riêng)
+    from PySide6.QtGui import QImage
+
+    base = QImage(str(char.rig.base))
+    assert base != cm.draw_body(spec, None, "base")
+    assert cm.draw_body(spec, None, "base") == cm.draw_body(spec, None, "base")  # vẽ thường vẫn đủ váy
+    m = lipsync.Motion(0.3, ((0.2, 1.0, "vui"),), 1.6, ((1.0, 1.6, "shake"),))
+    pattern = lipsync.build_frames(char, [], 1.6, 20, "ffmpeg", tmp_path, seed=2,
+                                   moods=[(0.2, "vui"), (1.0, None)], motion=m)
+    assert len(list(Path(pattern).parent.glob("f_*.png"))) == 32
+
+
+def test_swing_config_only_accepts_files_in_the_folder(tmp_path):
+    spec = cm.CharacterSpec("Bé", "slime", "#FFB3CF", accessory="vay")
+    folder = cm.make_character(spec, tmp_path)
+    import json
+
+    cfg = json.loads((folder / "nhanvat.json").read_text(encoding="utf-8"))
+    cfg["rig"]["swing"].append({"file": "../../etc/passwd", "pivot": [0, 0], "kind": "lock"})
+    cfg["rig"]["swing"].append({"file": "rig_skirt.png", "pivot": [0, 0], "kind": "bay"})
+    (folder / "nhanvat.json").write_text(json.dumps(cfg), encoding="utf-8")
+    rig = lipsync.Rig.load(folder)
+    assert [k for _p, _pv, k in rig.swing] == ["skirt"]

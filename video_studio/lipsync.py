@@ -135,6 +135,7 @@ class Rig:
     faces: dict  # biểu cảm (None = bình thường) -> Path
     poses: dict  # biểu cảm -> (góc tay trái, góc tay phải)
     top: tuple[Path, tuple[float, float]] | None = None  # món đội đầu (rig_top.png) và điểm tựa
+    swing: tuple[tuple[Path, tuple[float, float], str], ...] = ()  # lớp đung đưa: (ảnh, điểm tựa, "skirt"/"lock")
 
     @classmethod
     def load(cls, folder: Path) -> "Rig | None":
@@ -155,8 +156,17 @@ class Rig:
                 top = (folder / "rig_top.png", (float(cfg["top"][0]), float(cfg["top"][1])))
         except (TypeError, ValueError, IndexError):
             top = None
+        swing = []
+        for item in cfg.get("swing", []) if isinstance(cfg.get("swing"), list) else []:
+            try:
+                path = folder / Path(str(item["file"])).name  # chỉ nhận file trong thư mục nhân vật
+                kind = str(item["kind"])
+                if path.is_file() and kind in ("skirt", "lock"):
+                    swing.append((path, (float(item["pivot"][0]), float(item["pivot"][1])), kind))
+            except (TypeError, ValueError, KeyError, IndexError):
+                continue
         return cls(files[0], ((files[1], arms[0]), (files[2], arms[1])), faces,
-                   {k: v for k, v in poses.items() if k in EMOTIONS}, top)
+                   {k: v for k, v in poses.items() if k in EMOTIONS}, top, tuple(swing))
 
 
 @dataclass(frozen=True)
@@ -523,6 +533,8 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
     arm = [0.0, 0.0]
     arm_v = [0.0, 0.0]
     hat, hat_v = 0.0, 0.0  # góc lệch của món đội đầu so với đầu (lò xo có quán tính)
+    sway, sway_v = 0.0, 0.0  # váy và lọn tóc: lò xo mềm hơn, đung đưa lâu hơn
+    flare, flare_v = 0.0, 0.0  # váy xoè ra khi người bẹp xuống, khép lại khi vươn lên
     prev_xf: list[tuple[float, float, float]] = []
     mood_prev, mood_from, mood_t = frames[0]["mood"], None, -10.0
     plan = []
@@ -577,8 +589,12 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
         side = 1 if math.sin(motion.phase * 2.3 + 0.5) >= 0 else -1
         hat_v += (-140 * hat - 9 * hat_v - 0.85 * ang_acc + side * 30 * sy_acc * motion.springy) * dt
         hat = max(-14.0, min(14.0, hat + hat_v * dt))
+        sway_v += (-70 * sway - 4.5 * sway_v - 1.0 * ang_acc + side * 24 * sy_acc * motion.springy) * dt
+        sway = max(-18.0, min(18.0, sway + sway_v * dt))
+        flare_v += (-160 * flare - 10 * flare_v - 1.6 * sy_acc * motion.springy) * dt
+        flare = max(-0.12, min(0.18, flare + flare_v * dt))
         prev_xf.append((sx, sy, angle))
-        plan[-1].update(shape=shape, blink=blink, looks=dict(look_w), arms=angles, xf=(sx, sy, angle), hat=hat)
+        plan[-1].update(shape=shape, blink=blink, looks=dict(look_w), arms=angles, xf=(sx, sy, angle), hat=hat, sway=sway, flare=flare)
     paths = set()
     for pl in plan:  # nạp ảnh trước khi vẽ song song (QImage dùng chung chỉ để đọc)
         for m in (pl["mood"], pl["mood_from"]):
@@ -590,6 +606,7 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
         paths |= {rig.base, *(a for a, _p in rig.arms)}
         if rig.top is not None:
             paths.add(rig.top[0])
+        paths |= {path for path, _p, _k in rig.swing}
     for path in paths:
         img(path)
 
@@ -614,8 +631,24 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
             layer(path if weight >= 0.5 else None)
 
         mood, old, fade = pl["mood"], pl["mood_from"], pl["fade"]
+        def swinging(kind):  # váy: nghiêng hem theo đà và xoè; lọn tóc: xoay quanh gốc
+            for path, (px, py), k in rig.swing:
+                if k != kind:
+                    continue
+                p.save()
+                p.translate(px, py)
+                if k == "skirt":
+                    p.shear(-pl["sway"] * 0.012, 0)
+                    p.scale(1 + pl["flare"], 1 - pl["flare"] * 0.35)
+                else:
+                    p.rotate(pl["sway"] * 1.3)
+                p.translate(-px, -py)
+                layer(path)
+                p.restore()
+
         if rig is not None:
             layer(rig.base)
+            swinging("skirt")
             for (path, (ax, ay)), a in zip(rig.arms, pl["arms"]):
                 p.save()
                 p.translate(ax, ay)
@@ -630,6 +663,8 @@ def _render_motion_frames(char: Character, frames: list[dict], motion: Motion, f
             d = max(pl["looks"], key=pl["looks"].get)
             eyes(char.looks.get(d), pl["looks"][d])
         eyes(blink_of(mood), pl["blink"])
+        if rig is not None:
+            swinging("lock")
         if rig is not None and rig.top is not None:  # món đội đầu đung đưa quanh điểm tựa
             (path, (tx, ty)) = rig.top
             p.setOpacity(1.0)
