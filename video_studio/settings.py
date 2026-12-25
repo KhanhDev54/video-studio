@@ -204,6 +204,20 @@ def _build(cls, data: dict[str, Any], prefix: str = ""):
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 _RATE = re.compile(r"[+-]\d{1,3}%")
 _PITCH = re.compile(r"[+-]\d{1,4}Hz")
+# Lề tiêu đề (cách mép trên) và phụ đề (cách mép dưới) mặc định theo khung hình, px. Khung dọc
+# chừa nhiều vì Shorts/TikTok phủ nút và chữ lên phần dưới; khung ngang để phụ đề sát đáy.
+RATIO_MARGINS = {"1080x1920": (220, 300), "1920x1080": (60, 70), "1080x1080": (110, 140)}
+
+
+def margins_for(settings: "RenderSettings", width: int, height: int) -> None:
+    """Đổi khung hình: lề tiêu đề/phụ đề đang là mặc định của khung cũ thì đổi sang mặc định của
+    khung mới. Lề người dùng đã tự chỉnh thì giữ nguyên."""
+    old = RATIO_MARGINS.get(f"{settings.output.width}x{settings.output.height}")
+    new = RATIO_MARGINS.get(f"{width}x{height}")
+    if old and new and (settings.title.margin_v, settings.subtitle.margin_v) == old:
+        settings.title.margin_v, settings.subtitle.margin_v = new
+
+
 LOGO_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 BUMPER_MODES = ("none", "card", "file")
 X264_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}

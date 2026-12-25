@@ -424,13 +424,20 @@ def _render_scene(ffmpeg: str, scene: Scene, motion: str, duration: float, voice
             # Quay cận: phần có hình cao hơn khung một chút, đầu cách mép trên 14%, chân ra ngoài
             # đáy khung. Hình quá rộng thì thu lại vừa bề ngang, khi đó vẫn đứng chạm đáy khung.
             top = min(actor.top, 0.8)
-            cc = max(2, int(o.height * 1.08 / (1 - top)) // 2 * 2)
+            # Nhân vật sắp nhảy (vui) hay giật nảy (ngạc nhiên) vươn dài người và bật lên: chừa thêm
+            # khoảng trống trên đầu (hình nhỏ đi một chút, chân vẫn ở chỗ cũ) để vương miện, mũ không
+            # ra khỏi mép trên. Cảnh linh vật chào luôn nói với mặt vui nên luôn cần chỗ này.
+            jumpy = sc.character_motion and not actor.cut and any(m in ("vui", "ngac") for _a, _b, m in actor.moves)
+            room = 0.26 if jumpy else 0.14
+            cc = max(2, int(o.height * (1.22 - room) / (1 - top)) // 2 * 2)
             cap = int(o.width * widen) // 2 * 2
             # một bước scale (hình tới đúng cỡ cuối luôn), đỡ tốn hơn phóng to rồi thu lại
             graph.append(f"[{i + 2}:v]scale='min(iw*{cc}/ih,{cap})':-2,format=rgba[c{n}]")
             x = "(W-w)/2" if portrait else f"{int(o.width * 0.42)}-w/2"
             x = f"'{_content_x(x, widen)}{shake}'"
-            y = _actor_y(moved, cc, sc.character_motion, base=f"max(H-h,{int(o.height * 0.14)}-h*{top:.4f})")
+            # Nhảy/giật nảy tính theo cỡ nhân vật ở cảnh toàn (ch), không theo hình đã phóng to: theo
+            # cc thì cú nhảy cao tới 9% khung, đẩy vương miện, mũ ra khỏi mép trên ở khung 16:9.
+            y = _actor_y(moved, ch, sc.character_motion, base=f"max(H-h,{int(o.height * room)}-h*{top:.4f})")
         else:
             flip = ",hflip" if actor.flip else ""
             hh = int(ch * grow) // 2 * 2

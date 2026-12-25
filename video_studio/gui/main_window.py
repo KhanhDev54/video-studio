@@ -24,7 +24,7 @@ from ..pipeline import Cancelled, render_batch, render_one
 from .. import render_queue
 from .. import transcribe
 from ..scenes import check_script, render_scenes
-from ..settings import PresetStore, RenderSettings
+from ..settings import RATIO_MARGINS, PresetStore, RenderSettings
 from .. import offline_tts
 from ..voice import VIETNAMESE_VOICES
 from .voice_preview import VoicePreviewButton
@@ -274,6 +274,8 @@ class MainWindow(QMainWindow):
         f.addRow(self.export_timeline)
         f.addRow("Khung hình", self.ratio)
         f.addRow("Cách khớp khung", self.fit)
+        self._ratio_key = self.ratio.currentData()
+        self.ratio.currentIndexChanged.connect(self._update_ratio)
         tabs.addTab(t, "Cắt ghép")
 
         # Chữ & phụ đề
@@ -496,6 +498,13 @@ class MainWindow(QMainWindow):
         self.intro.setPlaceholderText("vd. Chào các bạn, mình là Mầm đây! (trống = không có)")
         self.outro = QLineEdit()
         self.outro.setPlaceholderText("vd. Nhớ bấm đăng ký kênh nhé! (trống = không có)")
+        # Cùng ô "Khung hình" của tab Cắt ghép, đặt cả ở đây để làm hoạt hình không phải đi tìm
+        self.scene_ratio = QComboBox()
+        for i in range(self.ratio.count()):
+            self.scene_ratio.addItem(self.ratio.itemText(i), self.ratio.itemData(i))
+        self.scene_ratio.currentIndexChanged.connect(self.ratio.setCurrentIndex)
+        self.ratio.currentIndexChanged.connect(self.scene_ratio.setCurrentIndex)
+        f.addRow("Khung hình", self.scene_ratio)
         f.addRow("Linh vật chào", self.mascot)
         f.addRow("Câu chào mở đầu", self.intro)
         f.addRow("Câu chào kết thúc", self.outro)
@@ -506,7 +515,7 @@ class MainWindow(QMainWindow):
         self.thumb_text.setPlaceholderText("Chữ trên ảnh bìa (trống = dùng tiêu đề)")
         f.addRow(self.thumb_on)
         f.addRow("Chữ ảnh bìa", self.thumb_text)
-        f.addRow(QLabel("Giọng đọc, phụ đề, tiêu đề, nhạc nền và khung hình lấy từ các tab khác.\n"
+        f.addRow(QLabel("Giọng đọc, phụ đề, tiêu đề và nhạc nền lấy từ các tab khác.\n"
                         "Chỉ dùng ảnh bạn tự vẽ, tự tạo hoặc có quyền sử dụng."))
         f.addRow(scene_btns)
         tabs.addTab(t, "Hoạt hình")
@@ -811,6 +820,19 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Chọn thư mục video")
         if d:
             self._add_paths(find_videos(d))
+
+    def _update_ratio(self, *_):
+        """Đổi khung hình: lề tiêu đề và phụ đề mặc định (tính cho khung dọc 1920 px) đổi theo, để
+        ở khung ngang phụ đề nằm sát đáy thay vì lơ lửng giữa hình, đè lên mặt nhân vật. Lề người
+        dùng đã tự chỉnh thì giữ nguyên."""
+        old, new = self._ratio_key, self.ratio.currentData()
+        self._ratio_key = new
+        if old == new or old not in RATIO_MARGINS or new not in RATIO_MARGINS:
+            return
+        if (self.title_margin.value(), self.sub_margin.value()) == RATIO_MARGINS[old]:
+            title, sub = RATIO_MARGINS[new]
+            self.title_margin.setValue(title)
+            self.sub_margin.setValue(sub)
 
     def _update_cut_mode(self, *_):
         """Bỏ khoảng lặng thay cho cắt ngẫu nhiên: ẩn bớt ô không còn tác dụng."""
