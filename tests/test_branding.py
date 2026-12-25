@@ -117,6 +117,9 @@ def test_render_adds_intro_outro_and_corner_logo(assets, tmp_path):
     r, g, bl = _at(px, 320, 320 - 7 - 20, 7 + 20)
     assert r > 200 and g < 60 and bl < 60
     assert _at(px, 320, 27, 27) != _at(px, 320, 293, 27)
+    px = _frame(out, 1.55, tmp_path)  # vừa vào phần chính: logo góc chưa hiện (hiện dần)
+    r, g, bl = _at(px, 320, 320 - 7 - 20, 7 + 20)
+    assert not (r > 200 and g < 60)
     px = _frame(out, 1.0, tmp_path)  # màn mở đầu: logo to ở giữa, không có logo góc
     r, g, bl = _at(px, 320, 160, 70)
     assert r > 200 and g < 60
@@ -149,3 +152,21 @@ def test_thumbnail_with_logo(assets, tmp_path):
     out = thumbnail.make_thumbnail(assets / "logo kênh.png", "Thử", tmp_path / "bia.jpg",
                                    logo=assets / "logo kênh.png", size=(320, 180))
     assert probe(out).width == 320
+
+
+def test_button_text_is_configurable(assets):
+    s = _settings(assets)
+    s.brand.button_text = "SUBSCRIBE {ngay}"
+    ass = branding._card_ass(s, True, 5.0, 100)
+    assert "SUBSCRIBE" in ass and "ĐĂNG KÝ" not in ass and "{ngay}" not in ass  # ngoặc nhọn bị thoát
+    s.brand.button_text = ""
+    assert "Btn,,0" not in branding._card_ass(s, True, 5.0, 100)
+
+
+def test_logo_fade_filter(assets):
+    s = _settings(assets)
+    assert "fade=in" in branding.watermark_filter(s, 3, 10.0)
+    assert "-loop" in branding.watermark_input(s, 10.0)
+    s.brand.logo_fade = False
+    assert "fade" not in branding.watermark_filter(s, 3, 10.0)
+    assert "-loop" not in branding.watermark_input(s, 10.0)

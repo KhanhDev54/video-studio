@@ -52,20 +52,38 @@ def check_inputs(settings: RenderSettings) -> None:
             _file(path, what)
     if b.intro == "card" and not (b.logo.strip() or b.channel_name.strip()):
         raise ValueError("Màn mở đầu tự tạo cần logo hoặc tên kênh (tab Kênh)")
-    if b.outro == "card" and not (b.logo.strip() or b.channel_name.strip() or b.outro_text.strip()):
+    if b.outro == "card" and not (b.logo.strip() or b.channel_name.strip() or b.outro_text.strip()
+                                  or b.button_text.strip()):
         raise ValueError("Màn kết thúc tự tạo cần logo, tên kênh hoặc lời nhắc (tab Kênh)")
 
 
-def watermark_filter(settings: RenderSettings, logo_input: int) -> str:
-    """Phần đồ thị lọc đặt logo nhỏ ở góc: nhận [main] (khung đã chuẩn hoá), trả về [wm]."""
+LOGO_FADE = 0.6  # giây, logo góc hiện dần / mờ dần
+
+
+def watermark_input(settings: RenderSettings, duration: float) -> list[str]:
+    """Đầu vào FFmpeg của logo góc. Hiện dần cần logo thành chuỗi khung dài bằng phần chính."""
+    src = ["-f", "image2", "-pattern_type", "none", "-i", str(Path(settings.brand.logo).resolve())]
+    if settings.brand.logo_fade:
+        return ["-loop", "1", "-framerate", str(settings.output.fps), "-t", f"{duration:.3f}", *src]
+    return src
+
+
+def watermark_filter(settings: RenderSettings, logo_input: int, duration: float = 0.0) -> str:
+    """Phần đồ thị lọc đặt logo nhỏ ở góc: nhận [main] (khung đã chuẩn hoá), trả về [wm].
+    `duration`: độ dài phần chính, để logo mờ dần trước khi hết (khi bật logo_fade)."""
     o, b = settings.output, settings.brand
     short = min(o.width, o.height)
     size = max(8, int(short * b.logo_size))
     m = int(short * 0.04)
     x = f"{m}" if b.logo_corner.endswith("left") else f"W-w-{m}"
     y = f"{m}" if b.logo_corner.startswith("top") else f"H-h-{m}"
+    fade = ""
+    if b.logo_fade and duration > 4 * LOGO_FADE:
+        fade = (f",fade=in:st=0.3:d={LOGO_FADE}:alpha=1"
+                f",fade=out:st={duration - LOGO_FADE - 0.1:.3f}:d={LOGO_FADE}:alpha=1")
     return (f"[{logo_input}:v]scale={size}:{size}:force_original_aspect_ratio=decrease,format=rgba,"
-            f"colorchannelmixer=aa={b.logo_opacity:.3f}[lg];[main][lg]overlay=x={x}:y={y}:format=auto[wm]")
+            f"colorchannelmixer=aa={b.logo_opacity:.3f}{fade}[lg];"
+            f"[main][lg]overlay=x={x}:y={y}:format=auto:eof_action=repeat[wm]")
 
 
 def _hex(color: str) -> str:
@@ -120,8 +138,10 @@ def _card_ass(settings: RenderSettings, outro: bool, duration: float, text_top: 
             y += int(note_size * 2.2)
         pulse = "".join(rf"\t({a},{a + 300},\fscx108\fscy108)\t({a + 300},{a + 600},\fscx100\fscy100)"
                         for a in range(1600, int(duration * 1000) - 600, 1500))
-        lines.append(f"Dialogue: 2,{captions._ts(1.1)},{end},Btn,,0,0,0,,"
-                     rf"{{\an5\pos({cx},{y + btn_size})\fad(250,0){pulse}}}ĐĂNG KÝ")
+        button = b.button_text.strip()
+        if button:
+            lines.append(f"Dialogue: 2,{captions._ts(1.1)},{end},Btn,,0,0,0,,"
+                         rf"{{\an5\pos({cx},{y + btn_size})\fad(250,0){pulse}}}{captions._escape(button)}")
     return "\n".join(lines) + "\n"
 
 
@@ -144,7 +164,10 @@ def _make_card(ffmpeg: str, settings: RenderSettings, outro: bool, out: Path, wo
     has_text = bool(b.channel_name.strip()) or outro
     gap = int(short * 0.05)
     # Khối logo + chữ canh giữa theo chiều dọc (màn kết đặt cao hơn để chừa chỗ cho YouTube)
-    text_h = int(short * 0.085 * 1.5) + (int(short * 0.05 * 2.2) + int(short * 0.11) if outro else 0)
+    text_h = int(short * 0.085 * 1.5)
+    if outro:
+        text_h += (int(short * 0.05 * 2.2) if b.outro_text.strip() else 0) + \
+                  (int(short * 0.11) if b.button_text.strip() else 0)
     block = box + (gap + text_h if has_text else 0)
     top = max(0, int((h - block) * (0.32 if outro else 0.5)))
     ass = work / f"card_{'outro' if outro else 'intro'}.ass"

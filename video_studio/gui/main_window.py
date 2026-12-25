@@ -25,7 +25,9 @@ from .. import render_queue
 from .. import transcribe
 from ..scenes import check_script, render_scenes
 from ..settings import PresetStore, RenderSettings
+from .. import offline_tts
 from ..voice import VIETNAMESE_VOICES
+from .voice_preview import VoicePreviewButton
 
 PRESET_DIR = Path.home() / ".video_studio" / "presets"
 QUEUE_FILE = render_queue.QUEUE_FILE
@@ -346,7 +348,7 @@ class MainWindow(QMainWindow):
         f = QFormLayout(t)
         self.voice_on = QCheckBox("Dùng giọng đọc")
         self.voice_source = QComboBox()
-        self.voice_source.addItem("Giọng AI (Edge TTS, cần mạng)", "tts")
+        self.voice_source.addItem("Giọng AI (Edge TTS cần mạng, hoặc giọng offline)", "tts")
         self.voice_source.addItem("File thu âm của bạn", "file")
         voice_file_row = QHBoxLayout()
         self.voice_file = QLineEdit()
@@ -369,12 +371,21 @@ class MainWindow(QMainWindow):
         f.addRow(self.voice_on)
         f.addRow("Nguồn giọng", self.voice_source)
         f.addRow("File thu âm", voice_file_row)
-        f.addRow("Giọng", self.voice_name)
+        self.voice_preview = VoicePreviewButton(lambda: (
+            self.voice_name.currentData(), f"{self.voice_rate.value():+d}%", f"{self.voice_pitch.value():+d}Hz",
+            self.voice_text.toPlainText()))
+        voice_row = QHBoxLayout()
+        voice_row.addWidget(self.voice_name, 1)
+        voice_row.addWidget(self.voice_preview)
+        f.addRow("Giọng", voice_row)
         f.addRow("Tốc độ", self.voice_rate)
         f.addRow("Cao độ", self.voice_pitch)
         f.addRow("Âm lượng", self.voice_volume)
         f.addRow("Lời thoại", self.voice_text)
         f.addRow(QLabel("Với file thu âm, lời thoại chỉ dùng làm phụ đề (chia đều theo độ dài file)."))
+        f.addRow(QLabel("Giọng \"offline\" chạy trên máy, không cần mạng. Lần đầu dùng, app tải mô hình về "
+                        f"(Mai: {offline_tts.VAIS1000.size_mb} MB; Ngọc Lan, Minh Anh, Quang Huy, Thu Hà, Yến Nhi "
+                        f"dùng chung một bộ {offline_tts.CSA5.size_mb} MB)."))
         self.voice_source.currentIndexChanged.connect(self._update_voice_source)
         tabs.addTab(t, "Voice")
 
@@ -525,6 +536,7 @@ class MainWindow(QMainWindow):
         self.logo_size = _spin(0.03, 0.6, 0.14, 0.01, 2)
         self.logo_size.setToolTip("Chiều rộng logo so với cạnh ngắn của khung hình")
         self.logo_opacity = _spin(0, 1, 0.85, 0.05, 2)
+        self.logo_fade = QCheckBox("Logo góc hiện dần lúc đầu, mờ dần lúc cuối")
         self.logo_thumb = QCheckBox("Thêm logo vào ảnh bìa")
         self.intro_mode = QComboBox()
         self.outro_mode = QComboBox()
@@ -540,6 +552,8 @@ class MainWindow(QMainWindow):
         self.intro_seconds = _spin(0.5, 30, 2.5, 0.5)
         self.outro_seconds = _spin(0.5, 30, 5, 0.5)
         self.outro_text = QLineEdit()
+        self.button_text = QLineEdit()
+        self.button_text.setPlaceholderText("vd. ĐĂNG KÝ, SUBSCRIBE (trống = không có nút)")
         self.card_color = ColorButton("#1B1B2F")
         self.chime = QCheckBox("Tiếng “ting” khi logo hiện ra")
         f.addRow("Tên kênh", self.channel_name)
@@ -548,6 +562,7 @@ class MainWindow(QMainWindow):
         f.addRow("Góc đặt logo", self.logo_corner)
         f.addRow("Cỡ logo", self.logo_size)
         f.addRow("Độ rõ logo", self.logo_opacity)
+        f.addRow(self.logo_fade)
         f.addRow(self.logo_thumb)
         f.addRow("Mở đầu", self.intro_mode)
         f.addRow("File mở đầu", file_row(self.intro_file, lambda: self._pick_bumper(self.intro_file)))
@@ -556,6 +571,7 @@ class MainWindow(QMainWindow):
         f.addRow("File kết thúc", file_row(self.outro_file, lambda: self._pick_bumper(self.outro_file)))
         f.addRow("Giây kết thúc (tự tạo/ảnh)", self.outro_seconds)
         f.addRow("Lời nhắc màn kết", self.outro_text)
+        f.addRow("Chữ trên nút", self.button_text)
         f.addRow("Màu nền màn tự tạo", self.card_color)
         f.addRow(self.chime)
         note = QLabel("Áp dụng cho cả video cắt ghép và hoạt hình. Lưu thành preset để mọi video\n"
@@ -665,6 +681,7 @@ class MainWindow(QMainWindow):
         b.logo_corner = self.logo_corner.currentData()
         b.logo_size = self.logo_size.value()
         b.logo_opacity = self.logo_opacity.value()
+        b.logo_fade = self.logo_fade.isChecked()
         b.logo_on_thumbnail = self.logo_thumb.isChecked()
         b.intro = self.intro_mode.currentData()
         b.intro_file = self.intro_file.text().strip()
@@ -673,6 +690,7 @@ class MainWindow(QMainWindow):
         b.outro_file = self.outro_file.text().strip()
         b.outro_seconds = self.outro_seconds.value()
         b.outro_text = self.outro_text.text().strip()
+        b.button_text = self.button_text.text().strip()
         b.card_color = self.card_color.color
         b.chime = self.chime.isChecked()
         return s
@@ -760,6 +778,7 @@ class MainWindow(QMainWindow):
         self.logo_corner.setCurrentIndex(max(self.logo_corner.findData(b.logo_corner), 0))
         self.logo_size.setValue(b.logo_size)
         self.logo_opacity.setValue(b.logo_opacity)
+        self.logo_fade.setChecked(b.logo_fade)
         self.logo_thumb.setChecked(b.logo_on_thumbnail)
         self.intro_mode.setCurrentIndex(max(self.intro_mode.findData(b.intro), 0))
         self.intro_file.setText(b.intro_file)
@@ -768,6 +787,7 @@ class MainWindow(QMainWindow):
         self.outro_file.setText(b.outro_file)
         self.outro_seconds.setValue(b.outro_seconds)
         self.outro_text.setText(b.outro_text)
+        self.button_text.setText(b.button_text)
         self.card_color.set_color(b.card_color)
         self.chime.setChecked(b.chime)
         self._update_brand()
@@ -829,9 +849,10 @@ class MainWindow(QMainWindow):
         self.intro_seconds.setEnabled(intro != "none")
         self.outro_seconds.setEnabled(outro != "none")
         self.outro_text.setEnabled(outro == "card")
+        self.button_text.setEnabled(outro == "card")
         self.card_color.setEnabled("card" in (intro, outro))
         self.chime.setEnabled("card" in (intro, outro))
-        for w in (self.logo_corner, self.logo_size, self.logo_opacity):
+        for w in (self.logo_corner, self.logo_size, self.logo_opacity, self.logo_fade):
             w.setEnabled(self.watermark.isChecked())
 
     def _pick_music(self):
@@ -887,6 +908,7 @@ class MainWindow(QMainWindow):
         tts = self.voice_source.currentData() == "tts"
         self.voice_name.setEnabled(tts)
         self.voice_rate.setEnabled(tts)
+        self.voice_preview.setEnabled(tts)
         self.voice_file.setEnabled(not tts)
 
     def _open_out_dir(self):
