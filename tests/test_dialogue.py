@@ -223,8 +223,10 @@ def test_check_script_reads_cast_folder(cast_dir):
     s = RenderSettings()
     s.scene.character_dir, s.scene.script = str(cast_dir), "Cho: Gâu.\nMeoo: Meo meo."
     assert [w.split("”")[0] for w in scenes.check_script(s)] == ["Cảnh 1: “Meoo:"]
-    s.scene.character_dir = ""
-    assert scenes.check_script(s) == []
+    s.scene.character_dir = ""  # chưa có nhân vật nào: một cảnh báo chung, chỉ cách thêm nhân vật
+    assert len(scenes.check_script(s)) == 1 and "Cho, Meoo" in scenes.check_script(s)[0]
+    s.scene.script = "Kể: Ngày xưa.\nLúc 7: 30 sáng."
+    assert scenes.check_script(s) == []  # lời người dẫn chuyện, giờ giấc: không phải lời thoại
 
 
 def test_speaker_name_with_punctuation_matches_saved_folder(tmp_path):

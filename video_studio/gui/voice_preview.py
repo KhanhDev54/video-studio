@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox, QPushButton, QWidget
 
-from .. import voice
+from .. import offline_tts, voice
 
 SAMPLE = "Xin chào các bạn! Hôm nay chúng mình cùng nghe một câu chuyện thật hay nhé."
 MAX_CHARS = 200  # nghe thử chỉ cần một đoạn ngắn của lời thoại
@@ -31,6 +31,7 @@ def sample_text(text: str) -> str:
 class _Relay(QObject):
     done = Signal(str)
     failed = Signal(str)
+    status = Signal(str)
 
 
 class VoicePreviewButton(QPushButton):
@@ -44,6 +45,7 @@ class VoicePreviewButton(QPushButton):
         self._relay = _Relay(self)
         self._relay.done.connect(self._on_done)
         self._relay.failed.connect(self._on_failed)
+        self._relay.status.connect(self.setText)
         self._dir = Path(tempfile.mkdtemp(prefix="vstudio_nghe_thu_"))
         self._count = 0
         self.thread: threading.Thread | None = None
@@ -59,6 +61,9 @@ class VoicePreviewButton(QPushButton):
 
         def run() -> None:
             try:
+                # lần đầu dùng giọng offline: hiện số MB đã tải trên nút thay cho "Đang tạo…" đứng im
+                offline_tts.prepare([name], lambda f, m: self._relay.status.emit(f"Đang tải giọng {int(f * 100)}%"))
+                self._relay.status.emit("Đang tạo…")
                 voice.synthesize(sample_text(text), name, rate, out, pitch=pitch)
             except Exception as e:  # lỗi mạng, chưa cài thư viện...: báo trên giao diện
                 self._relay.failed.emit(str(e))

@@ -14,6 +14,9 @@ def window(tmp_path, monkeypatch):
 
     monkeypatch.setattr(main_window, "PRESET_DIR", tmp_path / "presets")
     monkeypatch.setattr(main_window, "QUEUE_FILE", tmp_path / "queue.json")
+    # Các test giả render_scenes với kịch bản tối giản (không có ảnh): bỏ bước kiểm tra trước khi
+    # dựng, trừ test nào cần thì đặt lại main_window.preflight = scenes.preflight.
+    monkeypatch.setattr(main_window, "preflight", lambda s: None)
     app = QApplication.instance() or QApplication([])
     w = main_window.MainWindow()
     yield w
@@ -191,7 +194,7 @@ def test_scene_render_asks_about_unknown_speaker(window, monkeypatch):
 
     cast = Path(__file__).resolve().parent.parent / "examples" / "dan_nhan_vat"
     window.char_dir.setText(str(cast))
-    window.scene_script.setPlainText("Mèo: Chào.\nMeoo: Gõ sai.")
+    window.scene_script.setPlainText("[nền: làng quê]\nMèo: Chào.\nMeoo: Gõ sai.")
     asked, started = [], []
     monkeypatch.setattr(window, "_start", lambda *a, **k: started.append(a))
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
@@ -200,7 +203,7 @@ def test_scene_render_asks_about_unknown_speaker(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     window._preview_scenes()
     assert len(started) == 1
-    window.scene_script.setPlainText("Mèo: Chào.\nChó: Gâu.")
+    window.scene_script.setPlainText("[nền: làng quê]\nMèo: Chào.\nChó: Gâu.")
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("không cần hỏi"))
     window._export_scenes()
     assert len(started) == 2
@@ -340,7 +343,7 @@ def test_queue_tab_add_run_and_reopen(window, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(render_queue, "render_scenes", lambda s, out, **kw: calls.append(out) or out)
     window.out_dir.setText(str(tmp_path))
-    for name, text in (("ech", "Ngày xửa ngày xưa."), ("tho", "Thỏ và rùa.")):
+    for name, text in (("ech", "[nền: bên ao]\nNgày xửa ngày xưa."), ("tho", "[nền: khu rừng]\nThỏ và rùa.")):
         window.base_name.setText(name)
         window.scene_script.setPlainText(text)
         window._queue_add("scenes")
@@ -358,7 +361,7 @@ def test_queue_tab_add_run_and_reopen(window, tmp_path, monkeypatch):
     window.scene_script.setPlainText("")
     window.queue_list.setCurrentRow(1)
     window._queue_load()
-    assert window.scene_script.toPlainText() == "Ngày xửa ngày xưa." and window.base_name.text() == "ech"
+    assert window.scene_script.toPlainText() == "[nền: bên ao]\nNgày xửa ngày xưa." and window.base_name.text() == "ech"
     # hàng đợi đã lưu file, cửa sổ mới đọc lại được
     assert len(render_queue.RenderQueue(main_window.QUEUE_FILE).jobs) == 2
 
@@ -424,3 +427,21 @@ def test_switching_to_landscape_moves_default_caption_margins(window):
     window.ratio.setCurrentIndex(window.ratio.findData("1080x1920"))
     assert window.scene_ratio.currentData() == "1080x1920"
     assert (window.title_margin.value(), window.sub_margin.value()) == (60, 150)
+
+
+def test_queue_add_refuses_script_that_would_fail_overnight(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from video_studio import scenes
+    from video_studio.gui import main_window
+
+    monkeypatch.setattr(main_window, "preflight", scenes.preflight)
+    told = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: told.append(a[2]))
+    window.scene_script.setPlainText("[nền lâu đài]\nNgày xửa ngày xưa.")  # quên dấu hai chấm
+    window._queue_add("scenes")
+    window.scene_script.setPlainText("[nền: lâu đài]\nNgày xửa ngày xưa.")
+    window.intro.setText("Chào các bạn!")  # câu chào nhưng chưa có nhân vật nào làm linh vật
+    window._queue_add("scenes")
+    assert window.queue_list.count() == 0 and len(told) == 2
+    assert "[nền: lâu đài]" in told[0] and "linh vật" in told[1]

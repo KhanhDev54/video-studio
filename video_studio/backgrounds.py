@@ -738,8 +738,11 @@ def unknown_names(script: str) -> list[str]:
     return out
 
 
-def expand_script(script: str, width: int, height: int, folder: str | Path | None = None) -> str:
-    """Thay mỗi dòng `[nền: lâu đài]` bằng `[đường/dẫn/ảnh.png]` của nền đã vẽ đúng cỡ video."""
+def expand_script(script: str, width: int, height: int, folder: str | Path | None = None,
+                  dry: bool = False) -> str:
+    """Thay mỗi dòng `[nền: lâu đài]` bằng `[đường/dẫn/ảnh.png]` của nền đã vẽ đúng cỡ video.
+    `dry`: chỉ kiểm tra tên nền, không vẽ; dòng nền được thay bằng một file có sẵn (chính file
+    này) để bước đọc kịch bản phía sau thấy cảnh đã có ảnh."""
     folder = Path(folder) if folder else Path(tempfile.gettempdir()) / "vstudio_nen"
     rows = []
     for row in unicodedata.normalize("NFC", script.replace("\r\n", "\n")).split("\n"):
@@ -748,6 +751,6 @@ def expand_script(script: str, width: int, height: int, folder: str | Path | Non
             key = scene_key(m.group(1))
             if key is None:
                 raise ValueError(f"Không có nền “{m.group(1)}”. Các nền có sẵn: {names()}")
-            row = f"[{save(key, width, height, folder)}]"
+            row = f"[{Path(__file__).resolve() if dry else save(key, width, height, folder)}]"
         rows.append(row)
     return "\n".join(rows)

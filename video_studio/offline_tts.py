@@ -30,6 +30,7 @@ import urllib.request
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .captions import Cue
 from .media import NO_WINDOW, app_root, require_ffmpeg
@@ -124,13 +125,25 @@ def _find_espeak(model_dir: Path) -> Path | None:
 _download_lock = threading.Lock()
 
 
-def _download(url: str, sha256: str, dest: Path, size_mb: int) -> None:
+Report = Callable[[int, int], None]  # (đã tải, tổng số byte) của lượt tải giọng offline
+
+
+def _download(url: str, sha256: str, dest: Path, size_mb: int, report: Report | None = None,
+              cancel: threading.Event | None = None) -> None:
     h = hashlib.sha256()
     try:
         with urllib.request.urlopen(url, timeout=60) as r, open(dest, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0) or size_mb << 20
+            done = 0
             while chunk := r.read(1 << 20):
+                if cancel is not None and cancel.is_set():
+                    from .pipeline import Cancelled  # import muộn: pipeline import module này
+                    raise Cancelled()
                 h.update(chunk)
                 f.write(chunk)
+                done += len(chunk)
+                if report is not None:
+                    report(done, max(total, done))
     except OSError as e:
         raise OfflineTTSError(
             f"Không tải được giọng offline (khoảng {size_mb} MB, chỉ cần tải một lần). Kiểm tra mạng, "
@@ -186,37 +199,57 @@ def _fetch_into_place(root: Path, folder: str, fill) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _untar(url: str, sha256: str, size_mb: int):
+def _untar(url: str, sha256: str, size_mb: int, report: Report | None = None,
+           cancel: threading.Event | None = None):
     def fill(tmp: Path) -> None:
         archive = tmp / "download.tar.bz2"
-        _download(url, sha256, archive, size_mb)
+        _download(url, sha256, archive, size_mb, report, cancel)
         with tarfile.open(archive, "r:bz2") as t:
             t.extractall(tmp, filter="data")
     return fill
 
 
-def ensure_model(m: PiperModel) -> tuple[Path, Path]:
-    """Trả về (thư mục mô hình, thư mục espeak-ng-data), tải về nếu chưa có (một lần, kiểm tra SHA-256)."""
+def ensure_model(m: PiperModel, report: Report | None = None,
+                 cancel: threading.Event | None = None) -> tuple[Path, Path]:
+    """Trả về (thư mục mô hình, thư mục espeak-ng-data), tải về nếu chưa có (một lần, kiểm tra SHA-256).
+    `report(đã tải, tổng)`: tiến độ tải, để giao diện không đứng im vài phút ở lần đầu."""
     with _download_lock:  # nhiều câu thoại được tạo cùng lúc: chỉ một luồng tải
         if not _find_model(m):
             if m.files:
                 def fill(tmp: Path) -> None:
                     (tmp / m.folder).mkdir()
                     for name, url, sha in m.files:
-                        _download(url, sha, tmp / m.folder / name, m.size_mb)
+                        _download(url, sha, tmp / m.folder / name, m.size_mb, report, cancel)
                     _prepare_raw_piper(m, tmp / m.folder)
                 _fetch_into_place(models_dir(), m.folder, fill)
             else:
-                _fetch_into_place(models_dir(), m.folder, _untar(m.url, m.sha256, m.size_mb))
+                _fetch_into_place(models_dir(), m.folder, _untar(m.url, m.sha256, m.size_mb, report, cancel))
         found = _find_model(m)
         if not found:
             raise OfflineTTSError(f"Tải giọng offline xong nhưng thiếu file {m.onnx}.")
         if not _find_espeak(found):
-            _fetch_into_place(models_dir(), "espeak-ng-data", _untar(*ESPEAK, 8))
+            _fetch_into_place(models_dir(), "espeak-ng-data", _untar(*ESPEAK, 8, report, cancel))
         espeak = _find_espeak(found)
         if not espeak:
             raise OfflineTTSError("Thiếu bộ phát âm espeak-ng-data của giọng offline.")
         return found, espeak
+
+
+def is_ready(m: PiperModel) -> bool:
+    found = _find_model(m)
+    return bool(found and _find_espeak(found))
+
+
+def prepare(voices, progress: Callable[[float, str], None] | None = None,
+            cancel: threading.Event | None = None) -> None:
+    """Tải trước mô hình của các giọng offline sắp dùng mà máy chưa có, báo tiến độ theo MB.
+    Không gọi thì lần đọc đầu tiên vẫn tự tải, nhưng không ai biết app đang tải hay bị treo."""
+    models = {OFFLINE_VOICES[v].model for v in voices if v in OFFLINE_VOICES}
+    for m in sorted((m for m in models if not is_ready(m)), key=lambda m: m.folder):
+        def report(done: int, total: int, m=m) -> None:
+            if progress is not None:
+                progress(done / total, f"Tải giọng offline lần đầu (chỉ một lần): {done >> 20}/{total >> 20} MB")
+        ensure_model(m, report, cancel)
 
 
 _engines: dict[str, tuple[object, threading.Lock]] = {}

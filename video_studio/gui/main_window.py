@@ -23,7 +23,7 @@ from ..media import VIDEO_EXTS, find_videos
 from ..pipeline import Cancelled, render_batch, render_one
 from .. import render_queue
 from .. import transcribe
-from ..scenes import check_script, render_scenes
+from ..scenes import check_script, preflight, render_scenes
 from ..settings import RATIO_MARGINS, PresetStore, RenderSettings
 from .. import offline_tts
 from ..voice import VIETNAMESE_VOICES
@@ -1049,14 +1049,20 @@ class MainWindow(QMainWindow):
         self._start(job, self._play_preview)
 
     def _script_ok(self, s: RenderSettings) -> bool:
-        """Hỏi lại khi kịch bản có dòng "Tên: lời" mà tên không khớp nhân vật nào."""
+        """Báo ngay lỗi chắc chắn làm hỏng lần dựng (thiếu ảnh, linh vật không có trong dàn...), rồi
+        hỏi lại khi kịch bản có dòng "Tên: lời" mà tên không khớp nhân vật nào."""
+        try:
+            preflight(s)
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, "Chưa dựng được", str(e))
+            return False
         warnings = check_script(s)
         if not warnings:
             return True
         more = f"\n… và {len(warnings) - 8} dòng khác." if len(warnings) > 8 else ""
         answer = QMessageBox.question(
             self, "Kiểm tra kịch bản",
-            "Có thể bạn gõ sai tên nhân vật:\n\n" + "\n".join(warnings[:8]) + more + "\n\nVẫn tiếp tục dựng?")
+            "Kiểm tra lại kịch bản:\n\n" + "\n".join(warnings[:8]) + more + "\n\nVẫn tiếp tục dựng?")
         return answer == QMessageBox.StandardButton.Yes
 
     def _next_preview(self, kind: str) -> Path:

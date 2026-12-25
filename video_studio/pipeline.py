@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import branding, captions, silence, timeline, transcribe, voice
+from . import branding, captions, offline_tts, silence, timeline, transcribe, voice
 from .media import NO_WINDOW, probe, require_ffmpeg
 from .planner import Segment, plan_segments
 from .settings import RenderSettings, validate
@@ -61,8 +61,8 @@ def _check(cancel: threading.Event | None) -> None:
         raise Cancelled()
 
 
-def prepare_voice(settings: RenderSettings, workdir: Path, cancel: threading.Event | None = None
-                  ) -> VoiceTrack | None:
+def prepare_voice(settings: RenderSettings, workdir: Path, cancel: threading.Event | None = None,
+                  progress: Progress | None = None) -> VoiceTrack | None:
     v = settings.voice
     if not v.enabled:
         return None
@@ -81,6 +81,7 @@ def prepare_voice(settings: RenderSettings, workdir: Path, cancel: threading.Eve
             return VoiceTrack(path, duration, captions.group_words(words, settings.subtitle.max_words))
         return VoiceTrack(path, duration, captions.even_cues(v.text, duration, settings.subtitle.max_words))
     out = Path(workdir) / "voice.mp3"
+    offline_tts.prepare([v.voice], progress, cancel)  # lần đầu: tải mô hình giọng offline, có tiến độ
     words = voice.synthesize(v.text, v.voice, v.rate, out, pitch=v.pitch)
     cues = captions.group_words(words, settings.subtitle.max_words)
     return VoiceTrack(out, probe(out).duration, cues)
@@ -312,7 +313,7 @@ def render_one(clips: list[str | Path], settings: RenderSettings, out_path: str 
 
         if voice_track is None and settings.voice.enabled:
             progress(0.05, "Tạo giọng đọc")
-            voice_track = prepare_voice(settings, work, cancel)
+            voice_track = prepare_voice(settings, work, cancel, lambda f, m: progress(0.05, m))
         _check(cancel)
 
         if voice_track is not None:
@@ -369,7 +370,7 @@ def render_batch(clips: list[str | Path], settings: RenderSettings, out_dir: str
     results: list[Path] = []
     with tempfile.TemporaryDirectory(prefix="vstudio_voice_") as vdir:
         progress(0.0, "Chuẩn bị")
-        track = prepare_voice(settings, Path(vdir), cancel)
+        track = prepare_voice(settings, Path(vdir), cancel, lambda f, m: progress(0.0, m))
         if settings.cut.remove_silence and count > 1:
             # bỏ khoảng lặng giữ nguyên thứ tự nên chỉ có một cách cắt: N bản sẽ giống hệt nhau
             progress(0.0, "Bỏ khoảng lặng chỉ có một cách cắt nên chỉ xuất 1 video")
