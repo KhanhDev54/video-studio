@@ -122,6 +122,7 @@ class BrandSettings:
     logo_corner: str = "top-left"  # top-left, top-right, bottom-left, bottom-right
     logo_size: float = 0.14  # chiều rộng logo góc so với cạnh ngắn của khung hình
     logo_opacity: float = 0.85
+    logo_fade: bool = True  # logo góc hiện dần đầu phần nội dung và mờ dần ở cuối
     intro: str = "none"  # "none", "card" (tự tạo: logo + tên kênh) hoặc "file" (video/ảnh của bạn)
     intro_file: str = ""
     intro_seconds: float = 2.5  # độ dài màn mở đầu tự tạo (hoặc ảnh), giây
@@ -129,6 +130,7 @@ class BrandSettings:
     outro_file: str = ""
     outro_seconds: float = 5.0
     outro_text: str = "Đăng ký kênh để xem tập mới nhé!"
+    button_text: str = "ĐĂNG KÝ"  # chữ trên nút ở màn kết tự tạo; trống = không có nút
     card_color: str = "#1B1B2F"  # màu nền màn mở đầu/kết thúc tự tạo
     chime: bool = True  # tiếng "ting" nhẹ khi logo hiện ra trên màn tự tạo
     logo_on_thumbnail: bool = True  # thêm logo vào góc ảnh bìa

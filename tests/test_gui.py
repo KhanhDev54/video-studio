@@ -325,6 +325,7 @@ def test_brand_settings_roundtrip(window):
     b.intro, b.intro_file, b.intro_seconds = "file", "D:/Kênh/mở đầu.mp4", 3.0
     b.outro, b.outro_seconds, b.outro_text = "card", 8.0, "Hẹn gặp lại!"
     b.card_color, b.chime = "#223344", False
+    b.logo_fade, b.button_text = False, "SUBSCRIBE"
     window.apply_settings(s)
     assert window.collect_settings() == s
     assert window.intro_file.isEnabled() and not window.outro_file.isEnabled()
