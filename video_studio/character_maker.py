@@ -8,6 +8,7 @@ tay riêng), blink_<bc>.png và mouth_X_<bc>.png (miệng lúc nghỉ). Vẽ b�
 from __future__ import annotations
 
 import json
+import math
 import random
 import unicodedata
 from dataclasses import asdict, dataclass, field
@@ -32,9 +33,12 @@ ACCESSORIES = {"none": "Không", "no": "Nơ", "kinh": "Kính", "mu": "Mũ", "kha
                "vuong_mien": "Vương miện", "tai_nghe": "Tai nghe", "mam_la": "Mầm lá", "no_co": "Nơ cổ",
                "mat_ech": "Mắt ếch", "vuong_mien_nho": "Vương miện công chúa", "toc_dai": "Tóc dài",
                "mu_phu_thuy": "Mũ phù thuỷ", "ao_choang": "Áo choàng", "rau": "Râu",
-               "toc_xoan": "Tóc dài gợn sóng", "toc_bui": "Tóc búi hai bên", "vay": "Váy xoè", "mi_cong": "Mi cong"}
+               "toc_xoan": "Tóc dài gợn sóng", "toc_bui": "Tóc búi hai bên", "vay": "Váy xoè", "mi_cong": "Mi cong",
+               "mu_luoi_trai": "Mũ lưỡi trai", "khan_quang_do": "Khăn quàng đỏ", "ca_vat": "Cà vạt",
+               "kinh_ram": "Kính râm", "mu_tot_nghiep": "Mũ tốt nghiệp", "mu_dau_bep": "Mũ đầu bếp",
+               "tap_de": "Tạp dề"}
 COSTUME_ONLY = ("mat_ech", "toc_dai", "mu_phu_thuy", "ao_choang", "rau", "vuong_mien_nho", "toc_xoan", "toc_bui",
-                "vay")  # không bốc ngẫu nhiên
+                "vay", "mu_tot_nghiep", "mu_dau_bep", "tap_de")  # không bốc ngẫu nhiên
 # Nét vẽ: "classic" viền đậm màu phẳng (bản đầu); "soft" khối tròn có đổ bóng, viền mảnh, bóng
 # thạch; "sticker" màu phẳng có một mảng tối, viền đều và viền trắng bao ngoài như hình dán.
 STYLES = {"classic": "Cổ điển", "soft": "Mềm mịn", "sticker": "Hình dán"}
@@ -93,7 +97,21 @@ MASCOTS = {
                   voice="vi-VN-NamMinhNeural"),
     "Cam": dict(color="#FFB74D", accessory="mu", eyes="cham", pitch="+15Hz", voice="vi-VN-NamMinhNeural"),
     "Ngọc": dict(color="#4DD0C4", accessory="kinh", eyes="tron", pitch="+5Hz"),
+    # nhân vật cho truyện học đường, đời thường
+    "Bút": dict(color="#64B5F6", accessory="mu_luoi_trai+khan_quang_do", eyes="long_lanh", pitch="+25Hz"),
+    "Thầy Sồi": dict(color="#BCAAA4", accessory="kinh+ca_vat", eyes="tron", pitch="-10Hz",
+                     voice="vi-VN-NamMinhNeural"),
+    "Bếp Bông": dict(color="#FFAB91", accessory="mu_dau_bep+tap_de", eyes="cham", pitch="+10Hz"),
+    "Ngầu": dict(color="#9575CD", accessory="kinh_ram+mu_luoi_trai", eyes="tron", pitch="+5Hz",
+                 voice="vi-VN-NamMinhNeural"),
+    "Tú": dict(color="#4DB6AC", accessory="mu_tot_nghiep", eyes="long_lanh", pitch="+15Hz"),
 }
+
+
+def mascot_label(name: str) -> str:
+    """"Slime Bút (mũ lưỡi trai + khăn quàng đỏ)": tên mẫu kèm các món đồ, cho danh sách chọn mẫu."""
+    items = [ACCESSORIES[a].lower() for a in MASCOTS[name]["accessory"].split("+")]
+    return f"Slime {name} ({' + '.join(items)})"
 
 
 def mascot_spec(name: str) -> CharacterSpec:
@@ -287,6 +305,7 @@ def _draw_body(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: boo
     p.drawRoundedRect(QRectF(165, 445, 270, 335), 110, 110)
     if not human:
         _ellipse(p, 220, 515, 160, 225, a, outline=None)
+    _draw_apron(p, s)
     if arms:
         for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
             _arm(p, pivot, angle, lambda draw=draw: draw(p))
@@ -419,10 +438,53 @@ def _draw_dress(p: QPainter, s: CharacterSpec):
         _ellipse(p, x - 8, y - 8, 16, 16, "#FFFFFF", "#B0BEC5", 3)
 
 
+def _draw_apron(p: QPainter, s: CharacterSpec):
+    """Tạp dề (món "tap_de") ở lớp thân, vẽ trước tay: slime đeo tạp dề ngang eo, loài khác có yếm."""
+    if "tap_de" not in accessory_items(s):
+        return
+    cloth, trim = QColor("#FFFFFF"), QColor("#EF6F6C")
+    edge = QColor("#B0BEC5")
+    if s.kind == "slime":
+        top, bot, x0, x1 = 690, 850, 150, 450
+        _style(p, None, trim, 12)  # dây buộc eo
+        p.drawArc(QRectF(95, top - 40, 410, 80), 200 * 16, 140 * 16)
+    else:
+        top, bot, x0, x1 = 600, 770, 195, 405
+        _style(p, None, trim, 10)  # dây đeo cổ
+        p.drawArc(QRectF(240, 400, 120, 150), 20 * 16, 140 * 16)
+        bib = QPainterPath(QPointF(240, top + 5))
+        bib.lineTo(245, 480)
+        bib.quadTo(QPointF(300, 470), QPointF(355, 480))
+        bib.lineTo(360, top + 5)
+        bib.closeSubpath()
+        _style(p, _shade(cloth, 470, top), edge, 5)
+        p.drawPath(bib)
+    skirt = QPainterPath(QPointF(x0 + 10, top))
+    skirt.quadTo(QPointF(300, top + 12), QPointF(x1 - 10, top))
+    skirt.lineTo(x1, bot - 40)
+    skirt.quadTo(QPointF(x1, bot), QPointF(x1 - 40, bot))
+    skirt.lineTo(x0 + 40, bot)
+    skirt.quadTo(QPointF(x0, bot), QPointF(x0, bot - 40))
+    skirt.closeSubpath()
+    _style(p, _shade(cloth, top, bot), edge, 5)
+    p.drawPath(skirt)
+    _style(p, None, trim, 8)  # viền màu ở gấu tạp dề
+    p.drawLine(QPointF(x0 + 30, bot - 14), QPointF(x1 - 30, bot - 14))
+    pk = QRectF(300 - 45, top + 45, 90, 55)  # túi trước có trái tim
+    _style(p, _shade(trim.lighter(160), pk.top(), pk.bottom()), trim, 5)
+    p.drawRoundedRect(pk, 12, 12)
+    heart = QPainterPath(QPointF(300, pk.top() + 42))
+    heart.cubicTo(QPointF(272, pk.top() + 24), QPointF(285, pk.top() + 6), QPointF(300, pk.top() + 18))
+    heart.cubicTo(QPointF(315, pk.top() + 6), QPointF(328, pk.top() + 24), QPointF(300, pk.top() + 42))
+    _style(p, trim, outline=None)
+    p.drawPath(heart)
+
+
 def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bool = True):
     if _LOOK != "classic":
         (_draw_slime_soft if _LOOK == "soft" else _draw_slime_sticker)(p, s)
         _draw_dress(p, s)
+        _draw_apron(p, s)
         if arms:
             for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
                 _arm(p, pivot, angle, lambda draw=draw: draw(p))
@@ -446,6 +508,7 @@ def _draw_slime(p: QPainter, s: CharacterSpec, mood: str | None = None, arms: bo
     _ellipse(p, 120, 640, 22, 60, QColor(255, 255, 255, 90), outline=None)
     for x0, y0, r in ((440, 700, 16), (200, 770, 13), (470, 770, 10)):  # bọt nhỏ
         _ellipse(p, x0, y0, r, r, QColor(255, 255, 255, 110), outline=None)
+    _draw_apron(p, s)
     if arms:  # tay thạch nhỏ hai bên (đổi tư thế theo biểu cảm)
         for (pivot, draw), angle in zip(_arm_specs(s), POSES.get(mood, (0, 0))):
             _arm(p, pivot, angle, lambda draw=draw: draw(p))
@@ -656,6 +719,26 @@ def _draw_mood_marks(p: QPainter, s: CharacterSpec, mood: str | None):
             p.drawLine(QPointF(*a), QPointF(*b))
 
 
+def _draw_sunglasses(p: QPainter):
+    """Kính râm: hai tròng tối bo tròn có vệt sáng, gọng mảnh."""
+    frame = QColor("#263238")
+    for cx in (EYE_L, EYE_R):
+        r = QRectF(cx - 68, EYE_Y - 52, 136, 100)
+        if _LOOK == "soft":
+            g = QLinearGradient(QPointF(0, r.top()), QPointF(0, r.bottom()))
+            g.setColorAt(0, QColor("#455A64"))
+            g.setColorAt(1, QColor("#101820"))
+            lens = QBrush(g)
+        else:
+            lens = QBrush(QColor("#263238"))
+        _style(p, lens, frame, 7)
+        p.drawRoundedRect(r, 40, 40)
+        _style(p, None, QColor(255, 255, 255, 150), 8)
+        p.drawLine(QPointF(cx - 40, EYE_Y - 22), QPointF(cx - 16, EYE_Y - 34))
+    _style(p, None, frame, 9)
+    p.drawLine(QPointF(EYE_L + 66, EYE_Y - 16), QPointF(EYE_R - 66, EYE_Y - 16))
+
+
 def _draw_glasses(p: QPainter):
     for cx in (EYE_L, EYE_R):
         _ellipse(p, cx - 56, EYE_Y - 56, 112, 112, QColor(200, 230, 255, 60), "#222222", 8)
@@ -761,7 +844,8 @@ def _crown(p: QPainter, cx: float, base: float, k: float, gems: tuple[str, str, 
 
 
 # Món đội trên đầu: ở khung động được tách thành lớp riêng (rig_top.png) đung đưa theo quán tính.
-TOP_ITEMS = ("vuong_mien", "vuong_mien_nho", "mu", "mu_phu_thuy", "no", "mam_la")
+TOP_ITEMS = ("vuong_mien", "vuong_mien_nho", "mu", "mu_phu_thuy", "no", "mam_la", "mu_luoi_trai", "mu_tot_nghiep",
+             "mu_dau_bep")
 TOP_PIVOT = (300, 150)  # điểm tựa của lớp đội đầu (toạ độ mặt, chưa cộng face_offset)
 
 
@@ -912,6 +996,112 @@ def _draw_item(p: QPainter, s: CharacterSpec, item: str):
             _poly(p, [(cx, 125), (cx - 45, 100), (cx - 45, 152)], bow, red.darker(150), 5)
             _poly(p, [(cx, 125), (cx + 45, 100), (cx + 45, 152)], bow, red.darker(150), 5)
             _ellipse(p, cx - 13, 112, 26, 26, bow, red.darker(150), 5)
+    elif item == "kinh_ram":
+        _draw_sunglasses(p)
+    elif item == "mu_luoi_trai":  # mũ lưỡi trai nhìn thẳng: chỏm tròn chia múi, lưỡi trai cong phía trước
+        cap = QColor("#3E7CD6")
+        dome = QPainterPath(QPointF(165, 170))
+        dome.cubicTo(QPointF(165, 40), QPointF(435, 40), QPointF(435, 170))
+        dome.quadTo(QPointF(300, 150), QPointF(165, 170))
+        _style(p, _shade(cap, 50, 170), cap.darker(145))
+        p.drawPath(dome)
+        _style(p, None, cap.darker(125), 4)
+        for x0, x1 in ((300, 300), (300, 230), (300, 370)):
+            path = QPainterPath(QPointF(300, 60))
+            path.quadTo(QPointF((x0 + x1) / 2 + (x1 - 300) * 0.3, 110), QPointF(x1, 158))
+            p.drawPath(path)
+        _ellipse(p, 288, 50, 24, 16, cap.darker(115), cap.darker(145), 4)
+        _ellipse(p, 262, 92, 76, 50, QColor("#FFFFFF"), cap.darker(125), 4)  # miếng vá hình ngôi sao
+        star = QPainterPath(QPointF(300, 99))
+        for k in range(1, 10):
+            a = -math.pi / 2 + k * math.pi / 5
+            rr = 18 if k % 2 == 0 else 8
+            star.lineTo(300 + rr * math.cos(a), 118 + rr * math.sin(a))
+        star.closeSubpath()
+        _style(p, QColor("#FFC93C"), outline=None)
+        p.drawPath(star)
+        brim = QPainterPath(QPointF(140, 172))
+        brim.quadTo(QPointF(300, 140), QPointF(460, 172))
+        brim.quadTo(QPointF(300, 225), QPointF(140, 172))
+        _style(p, _shade(cap.darker(110), 150, 210), cap.darker(150))
+        p.drawPath(brim)
+    elif item == "mu_tot_nghiep":  # mũ vuông tốt nghiệp có tua vàng
+        navy = QColor("#283A5E")
+        _style(p, _shade(navy, 100, 165), navy.darker(140))
+        band = QPainterPath(QPointF(200, 100))
+        band.lineTo(400, 100)
+        band.lineTo(400, 150)
+        band.quadTo(QPointF(300, 180), QPointF(200, 150))
+        band.closeSubpath()
+        p.drawPath(band)
+        _poly(p, [(300, 38), (480, 88), (300, 138), (120, 88)], _shade(navy.lighter(130), 38, 138), navy.darker(150))
+        _ellipse(p, 290, 78, 20, 20, _gold(78, 98), QColor("#B9770E"), 4)
+        _style(p, None, QColor("#FFC93C"), 6)
+        p.drawLine(QPointF(300, 88), QPointF(450, 98))
+        p.drawLine(QPointF(450, 98), QPointF(452, 190))
+        tassel = QPainterPath(QPointF(440, 185))
+        tassel.lineTo(464, 185)
+        tassel.lineTo(470, 235)
+        tassel.lineTo(434, 235)
+        tassel.closeSubpath()
+        _style(p, _gold(185, 235), QColor("#B9770E"), 4)
+        p.drawPath(tassel)
+    elif item == "mu_dau_bep":  # mũ đầu bếp trắng phồng
+        white = QColor("#FFFFFF")
+        edge = QColor("#B0BEC5")
+        puff = QPainterPath()
+        puff.addRect(QRectF(195, 80, 210, 60))
+        for cx, cy, r in ((215, 85, 62), (300, 52, 74), (385, 85, 62)):
+            ball = QPainterPath()
+            ball.addEllipse(QPointF(cx, cy), r, r)
+            puff = puff.united(ball)
+        if _LOOK == "soft":
+            g = QRadialGradient(QPointF(260, 30), 220)
+            g.setColorAt(0, QColor("#FFFFFF"))
+            g.setColorAt(1, QColor("#DCE3EA"))
+            fill = QBrush(g)
+        else:
+            fill = QBrush(white)
+        _style(p, fill, edge, 6)
+        p.drawPath(puff)
+        _style(p, None, QColor(edge).lighter(110), 4)
+        for x0 in (255, 345):
+            p.drawLine(QPointF(x0, 70), QPointF(x0 + (8 if x0 > 300 else -8), 125))
+        _style(p, _shade(white, 115, 168), edge, 6)
+        p.drawRoundedRect(QRectF(190, 115, 220, 52), 16, 16)
+    elif item == "khan_quang_do":  # khăn quàng đỏ thắt nút trước cổ, hai đuôi tam giác
+        red = QColor("#E53935")
+        _style(p, _shade(red, 440, 500), red.darker(140), 6)
+        collar = QPainterPath(QPointF(185, 445))
+        collar.quadTo(QPointF(300, 500), QPointF(415, 445))
+        collar.lineTo(QPointF(410, 470))
+        collar.quadTo(QPointF(300, 525), QPointF(190, 470))
+        collar.closeSubpath()
+        p.drawPath(collar)
+        _poly(p, [(292, 492), (240, 600), (282, 588)], _shade(red, 490, 600), red.darker(140), 6)
+        _poly(p, [(308, 492), (352, 598), (318, 590)], _shade(red.darker(108), 490, 600), red.darker(140), 6)
+        _ellipse(p, 280, 474, 40, 36, _shade(red.lighter(108), 474, 510), red.darker(140), 6)
+    elif item == "ca_vat":  # cổ áo trắng và cà vạt sọc
+        _poly(p, [(300, 470), (235, 448), (250, 505)], "#FFFFFF", "#B0BEC5", 5)
+        _poly(p, [(300, 470), (365, 448), (350, 505)], "#FFFFFF", "#B0BEC5", 5)
+        tie = QColor("#3F51B5")
+        blade = QPainterPath(QPointF(288, 495))
+        blade.lineTo(312, 495)
+        blade.lineTo(332, 610)
+        blade.lineTo(300, 645)
+        blade.lineTo(268, 610)
+        blade.closeSubpath()
+        _style(p, _shade(tie, 495, 645), tie.darker(140), 5)
+        p.drawPath(blade)
+        p.save()
+        p.setClipPath(blade)
+        _style(p, None, QColor("#FFC93C"), 7)
+        for k in range(5):
+            y = 515 + k * 28
+            p.drawLine(QPointF(260, y + 16), QPointF(340, y - 16))
+        p.restore()
+        _poly(p, [(282, 466), (318, 466), (312, 498), (288, 498)], _shade(tie.lighter(115), 466, 498),
+              tie.darker(140), 5)
     elif item == "khan":
         scarf = QColor("#E84A5F")
         _style(p, _shade(scarf, 440, 590), scarf.darker(150))
@@ -969,6 +1159,8 @@ def draw_blink(s: CharacterSpec, mood: str | None = None) -> QImage:
         p.drawArc(QRectF(cx - rx * 0.8, EYE_Y - 20, rx * 1.6, 34), 200 * 16, 140 * 16)
     if "kinh" in accessory_items(s):
         _draw_glasses(p)
+    if "kinh_ram" in accessory_items(s):
+        _draw_sunglasses(p)
     p.end()
     return img
 
@@ -986,6 +1178,8 @@ def draw_look(s: CharacterSpec, look: int) -> QImage:
     _draw_eyes(p, s, None, look)
     if "kinh" in accessory_items(s):
         _draw_glasses(p)
+    if "kinh_ram" in accessory_items(s):
+        _draw_sunglasses(p)
     p.end()
     return img
 

@@ -93,3 +93,16 @@ def test_new_princess_items_change_the_picture():
     with_dress = cm.CharacterSpec("C", "slime", "#FFB3CF", hair="#FFCA28", eyes="long_lanh", accessory="vay")
     assert cm.draw_body(with_dress, part="base") != cm.draw_body(base, part="base")
     assert cm.draw_body(with_dress, part="face") == cm.draw_body(base, part="face")
+
+
+def test_school_and_city_costumes():
+    pupil = costume.to_spec(costume.Costume("Bút", "slime xanh dương, mũ lưỡi trai, khăn quàng đỏ, giọng trẻ con"))
+    assert pupil.color == costume.COLORS["xanh dương"] and pupil.accessory == "mu_luoi_trai+khan_quang_do"
+    teacher = costume.to_spec(costume.Costume("Thầy", "gấu nâu, kính, cà vạt"))
+    assert teacher.kind == "gau" and teacher.accessory == "kinh+ca_vat"
+    cool = costume.to_spec(costume.Costume("Ngầu", "slime tím, kính đen"))
+    assert cool.accessory == "kinh_ram" and cool.color == costume.COLORS["tím"]  # "đen" là màu kính
+    chef = costume.Costume("Bếp", "mèo cam, mũ đầu bếp, tạp dề")
+    assert costume.to_spec(chef).accessory == "mu_dau_bep+tap_de" and chef.unknown == []
+    grad = costume.to_spec(costume.Costume("Tú", "thỏ trắng, mũ tốt nghiệp"))
+    assert grad.accessory == "mu_tot_nghiep"
