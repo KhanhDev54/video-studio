@@ -32,8 +32,10 @@ def _ass(width: int, height: int, text: str, title: TitleSettings, right_margin:
 
 
 def make_thumbnail(image: str | Path, text: str, out_path: str | Path, title: TitleSettings | None = None,
-                   character: Path | None = None, size: tuple[int, int] = YOUTUBE_SIZE) -> Path:
-    """`character`: PNG nhân vật (nền trong suốt) đặt góc phải dưới, chữ chừa chỗ cho nhân vật."""
+                   character: Path | None = None, size: tuple[int, int] = YOUTUBE_SIZE,
+                   logo: Path | None = None) -> Path:
+    """`character`: PNG nhân vật (nền trong suốt) đặt góc phải dưới, chữ chừa chỗ cho nhân vật.
+    `logo`: logo kênh đặt góc phải trên (góc phải dưới là chỗ YouTube hiện thời lượng video)."""
     ffmpeg, _ = require_ffmpeg()
     title = title or TitleSettings()
     w, h = size
@@ -42,17 +44,28 @@ def make_thumbnail(image: str | Path, text: str, out_path: str | Path, title: Ti
     work = Path(tempfile.mkdtemp(prefix="vstudio_thumb_"))
     try:
         right = int(w * (0.42 if character is not None and w >= h else 0.05))
+        if logo is not None:  # chữ không chạy vào logo ở góc phải trên
+            right = max(right, int(min(w, h) * 0.24))
         (work / "thumb.ass").write_text(_ass(w, h, text, title, right), encoding="utf-8")
         bg = (f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,"
               f"eq=saturation=1.25:contrast=1.08,vignette=PI/5")
         cmd = [ffmpeg, "-y", "-v", "error", "-f", "image2", "-pattern_type", "none", "-i", str(Path(image).resolve())]
+        last = "[b]"
+        graph = f"{bg}[b]"
         if character is not None:
             cmd += ["-i", str(Path(character).resolve())]
             ch = int(h * (0.9 if w >= h else 0.5))
-            graph = (f"{bg}[b];[1:v]scale=-2:{ch},format=rgba[c];"
-                     f"[b][c]overlay=x=W-w-{int(w * 0.03)}:y=H-h:format=auto,subtitles=thumb.ass[v]")
-        else:
-            graph = f"{bg},subtitles=thumb.ass[v]"
+            graph += (f";[1:v]scale=-2:{ch},format=rgba[c];"
+                      f"[b][c]overlay=x=W-w-{int(w * 0.03)}:y=H-h:format=auto[bc]")
+            last = "[bc]"
+        if logo is not None:
+            k = 2 if character is not None else 1
+            cmd += ["-f", "image2", "-pattern_type", "none", "-i", str(Path(logo).resolve())]
+            box, m = int(min(w, h) * 0.16), int(min(w, h) * 0.04)
+            graph += (f";[{k}:v]scale={box}:{box}:force_original_aspect_ratio=decrease,format=rgba[lg];"
+                      f"{last}[lg]overlay=x=W-w-{m}:y={m}:format=auto[bl]")
+            last = "[bl]"
+        graph += f";{last}subtitles=thumb.ass[v]"
         tmp = work / "thumb.jpg"
         cmd += ["-filter_complex", graph, "-map", "[v]", "-frames:v", "1", "-q:v", "3", tmp.name]
         _run(cmd, None, cwd=work)

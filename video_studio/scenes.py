@@ -27,7 +27,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import acting, backgrounds, captions, costume, lipsync, scene_cache, thumbnail, voice
+from . import acting, backgrounds, branding, captions, costume, lipsync, scene_cache, thumbnail, voice
 from .media import probe, require_ffmpeg
 from .pipeline import Progress, _check, _noop, _run, check_inputs, finish_video, write_srt
 from .settings import RenderSettings
@@ -579,8 +579,10 @@ def _make_thumbnail(ffmpeg: str, first: Scene, narrator: lipsync.Character | Non
     pose = lipsync._compose(char, char.mouth_for("D"), False, ffmpeg, work) if char is not None else None
     o = settings.output
     size = thumbnail.YOUTUBE_SIZE if o.width >= o.height else thumbnail.YOUTUBE_SIZE[::-1]
+    b = settings.brand
+    logo = Path(b.logo) if b.logo.strip() and b.logo_on_thumbnail else None
     return thumbnail.make_thumbnail(first.image, text, video.with_name(video.stem + "_thumbnail.jpg"),
-                                    settings.title, pose, size)
+                                    settings.title, pose, size, logo=logo)
 
 
 def _synthesize_all(scenes: list[Scene], cast: dict[str, lipsync.CastMember], settings: RenderSettings,
@@ -881,12 +883,13 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
             cues = burned = fixed_cues
             bubbles = []  # phụ đề sửa tay: giữ nguyên chữ người dùng đã sửa
         note = f" ({reused}/{len(scenes)} cảnh không đổi, dùng lại bản đã dựng)" if reused else ""
+        bumpers = branding.make_bumpers(ffmpeg, settings, work, cancel)
         progress(0.9, "Ghép cảnh, chèn chữ và nhạc nền" + note)
         tmp_out = finish_video(ffmpeg, work, parts, t, burned, settings, 1.0 if use_tts else 0, [], cancel,
-                               voice_index=0 if use_tts else None, bubbles=bubbles)
+                               voice_index=0 if use_tts else None, bubbles=bubbles, bumpers=bumpers)
         shutil.move(str(tmp_out), out_path)
-        write_srt(settings, cues, out_path)
-        write_chapters(scenes, starts, out_path)
+        write_srt(settings, cues, out_path, bumpers.intro_duration)
+        write_chapters(scenes, [x + bumpers.intro_duration for x in starts], out_path)
         if sc.thumbnail:
             progress(0.98, "Tạo ảnh bìa")
             try:
