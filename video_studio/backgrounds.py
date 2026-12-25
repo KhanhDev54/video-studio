@@ -1,4 +1,5 @@
-"""Bộ nền truyện cổ tích vẽ sẵn: chọn trong kịch bản bằng dòng `[nền: lâu đài]`.
+"""Bộ nền vẽ sẵn: chọn trong kịch bản bằng dòng `[nền: lâu đài]`. Có nền truyện cổ tích (lâu đài,
+khu rừng, bên ao...) và nền đời thường (lớp học, thành phố, công viên, phòng ngủ, phòng khách).
 
 Mỗi nền được vẽ bằng QPainter đúng kích thước video (dọc 9:16 hay ngang 16:9 đều vừa): bầu trời
 và mặt đất chuyển màu, các lớp cảnh xa mờ dần, đồ vật tô khối cùng nét "mềm mịn" với nhân vật.
@@ -28,6 +29,11 @@ SCENES = {
     "cung_dien": "Trong cung điện",
     "bien": "Bờ biển",
     "dem": "Đêm trăng",
+    "lop_hoc": "Lớp học",
+    "thanh_pho": "Thành phố",
+    "cong_vien": "Công viên",
+    "phong_ngu": "Phòng ngủ",
+    "phong_khach": "Phòng khách",
 }
 _ALIASES = {
     "lau dai": "lau_dai", "toa lau dai": "lau_dai", "castle": "lau_dai",
@@ -38,6 +44,14 @@ _ALIASES = {
     "phong ngai vang": "cung_dien", "throne": "cung_dien",
     "bien": "bien", "bo bien": "bien", "bai bien": "bien", "beach": "bien",
     "dem": "dem", "dem trang": "dem", "ban dem": "dem", "night": "dem",
+    "lop": "lop_hoc", "lop hoc": "lop_hoc", "trong lop": "lop_hoc", "truong": "lop_hoc", "truong hoc": "lop_hoc",
+    "o truong": "lop_hoc", "classroom": "lop_hoc", "school": "lop_hoc",
+    "thanh pho": "thanh_pho", "pho": "thanh_pho", "duong pho": "thanh_pho", "tren pho": "thanh_pho",
+    "ngoai pho": "thanh_pho", "pho phuong": "thanh_pho", "city": "thanh_pho", "street": "thanh_pho",
+    "cong vien": "cong_vien", "o cong vien": "cong_vien", "park": "cong_vien",
+    "phong ngu": "phong_ngu", "phong cua be": "phong_ngu", "giuong ngu": "phong_ngu", "bedroom": "phong_ngu",
+    "phong khach": "phong_khach", "trong nha": "phong_khach", "o nha": "phong_khach", "nha minh": "phong_khach",
+    "living room": "phong_khach",
 }
 
 
@@ -569,8 +583,763 @@ def _dem(p, w, h, s, rng):
         _tree_round(p, w * x, hz + 200 * s, s * 1.4, "#2E6B4F", "#3E2E2A")
 
 
+# ---------- nền đời thường: lớp học, thành phố, công viên, trong nhà ----------
+
+def _wall(p: QPainter, w: float, floor: float, top: str, bottom: str):
+    p.fillRect(QRectF(0, 0, w, floor), _vgrad(0, floor, (0, top), (1, bottom)))
+
+
+def _wood_floor(p: QPainter, w: float, floor: float, h: float, s: float, light="#E2B98A", dark="#B9875A"):
+    """Sàn gỗ: ván chạy ngang, xa nhạt gần đậm, có đường ván mảnh và vệt sáng phản chiếu."""
+    p.fillRect(QRectF(0, floor, w, h - floor), _vgrad(floor, h, (0, light), (1, dark)))
+    k, y = 0, floor
+    while y < h:
+        gap = 16 * s * (1 + 2.2 * (y - floor) / max(1.0, h - floor))  # ván gần to hơn ván xa
+        p.setPen(QPen(QColor(120, 78, 45, 60), 1.6 * s))
+        p.drawLine(QPointF(0, y), QPointF(w, y))
+        step = 160 * s * (1 + (y - floor) / max(1.0, h - floor))
+        x = (k * 0.37 % 1) * step
+        while x < w:
+            p.drawLine(QPointF(x, y), QPointF(x, y + gap))
+            x += step
+        y += gap
+        k += 1
+    _glow(p, w * 0.5, floor + (h - floor) * 0.35, w * 0.45, "#FFF3E0", 60)
+
+
+def _baseboard(p: QPainter, w: float, floor: float, s: float, color="#FFFFFF"):
+    c = QColor(color)
+    p.fillRect(QRectF(0, floor - 14 * s, w, 14 * s), _vgrad(floor - 14 * s, floor, (0, c), (1, c.darker(112))))
+    p.fillRect(QRectF(0, floor, w, 5 * s), QColor(0, 0, 0, 30))
+
+
+def _window(p: QPainter, x: float, y: float, wid: float, hei: float, s: float, frame="#FFFFFF",
+            curtain: str | None = "#F48FB1", night: bool = False):
+    """Cửa sổ nhìn ra trời (có mây, đồi xa), khung trắng chia ô, rèm hai bên buộc túm."""
+    sky = _vgrad(y, y + hei, (0, "#1F2A5C"), (1, "#5A5A9A")) if night else _vgrad(y, y + hei, (0, "#7CC3EE"), (1, "#E3F4FB"))
+    p.fillRect(QRectF(x, y, wid, hei), sky)
+    p.save()
+    p.setClipRect(QRectF(x, y, wid, hei))
+    if night:
+        _fill(p, QColor("#FFF8E1"))
+        p.drawEllipse(QPointF(x + wid * 0.7, y + hei * 0.28), 16 * s, 16 * s)
+    else:
+        _draw_cloud(p, x + wid * 0.12, y + hei * 0.3, s * 0.45, 230)
+        _draw_cloud(p, x + wid * 0.6, y + hei * 0.18, s * 0.35, 220)
+    _hills(p, x + wid, y + hei, y + hei * 0.78, 10 * s, QColor("#A5D68F") if not night else QColor("#3D4F6E"), 0.7, 1.2)
+    p.restore()
+    fc = QColor(frame)
+    pen = QPen(fc, 9 * s)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRect(QRectF(x, y, wid, hei))
+    p.setPen(QPen(fc, 6 * s))
+    p.drawLine(QPointF(x + wid / 2, y), QPointF(x + wid / 2, y + hei))
+    p.drawLine(QPointF(x, y + hei * 0.45), QPointF(x + wid, y + hei * 0.45))
+    _fill(p, _vgrad(y + hei, y + hei + 14 * s, (0, fc), (1, fc.darker(115))))  # bậu cửa
+    p.drawRoundedRect(QRectF(x - 14 * s, y + hei, wid + 28 * s, 14 * s), 5 * s, 5 * s)
+    if curtain:
+        c = QColor(curtain)
+        _fill(p, _vgrad(y - 30 * s, y - 16 * s, (0, "#BCAAA4"), (1, "#8D6E63")))
+        p.drawRoundedRect(QRectF(x - 40 * s, y - 28 * s, wid + 80 * s, 10 * s), 5 * s, 5 * s)
+        for sx in (-1, 1):
+            edge = x - 36 * s if sx < 0 else x + wid + 36 * s
+            inner = x + wid * 0.16 if sx < 0 else x + wid * 0.84
+            tie = y + hei * 0.55
+            path = QPainterPath(QPointF(edge, y - 18 * s))
+            path.lineTo(inner, y - 18 * s)
+            path.cubicTo(QPointF(inner, tie - hei * 0.2), QPointF(edge + sx * -10 * s, tie - 20 * s),
+                         QPointF(edge + sx * -14 * s, tie))
+            path.cubicTo(QPointF(edge + sx * -6 * s, tie + hei * 0.25), QPointF(edge + sx * -24 * s, y + hei + 20 * s),
+                         QPointF(edge + sx * -30 * s, y + hei + 40 * s))
+            path.lineTo(edge, y + hei + 40 * s)
+            path.closeSubpath()
+            g = QLinearGradient(QPointF(edge, 0), QPointF(inner, 0))
+            g.setColorAt(0, c.darker(112))
+            g.setColorAt(0.6, c.lighter(108))
+            g.setColorAt(1, c)
+            _fill(p, QBrush(g))
+            p.drawPath(path)
+            p.setPen(QPen(c.darker(125), 2 * s))  # nếp rèm
+            for t in (0.35, 0.7):
+                xx = edge + (inner - edge) * t
+                p.drawLine(QPointF(xx, y - 10 * s), QPointF(xx + sx * -6 * s, tie - 10 * s))
+            _fill(p, QColor("#FFD54F"))
+            p.drawRoundedRect(QRectF(edge + sx * -14 * s - 10 * s, tie - 5 * s, 20 * s, 10 * s), 4 * s, 4 * s)
+
+
+def _plant(p: QPainter, x: float, base: float, s: float, pot="#E07A5F"):
+    """Chậu cây lá to: chậu bo tròn tô khối, lá hình giọt xoè quạt."""
+    leaf = QColor("#4CAF50")
+    for ang, ln in ((-60, 120), (-30, 150), (0, 165), (28, 145), (58, 118), (-12, 125), (14, 130)):
+        a = math.radians(ang - 90)
+        tip = QPointF(x + ln * s * math.cos(a), base - 70 * s + ln * s * math.sin(a))
+        side = QPointF(-math.sin(a) * 26 * s, math.cos(a) * 26 * s)
+        mid = QPointF(x + ln * 0.55 * s * math.cos(a), base - 70 * s + ln * 0.55 * s * math.sin(a))
+        path = QPainterPath(QPointF(x, base - 70 * s))
+        path.quadTo(mid + side, tip)
+        path.quadTo(mid - side, QPointF(x, base - 70 * s))
+        _fill(p, _vgrad(tip.y(), base - 70 * s, (0, leaf.lighter(118)), (1, leaf.darker(115))))
+        p.drawPath(path)
+    c = QColor(pot)
+    path = QPainterPath(QPointF(x - 46 * s, base - 80 * s))
+    path.lineTo(x + 46 * s, base - 80 * s)
+    path.lineTo(x + 34 * s, base)
+    path.lineTo(x - 34 * s, base)
+    path.closeSubpath()
+    _fill(p, _vgrad(base - 80 * s, base, (0, c.lighter(112)), (1, c.darker(115))))
+    p.drawPath(path)
+    _fill(p, c.lighter(115))
+    p.drawRoundedRect(QRectF(x - 52 * s, base - 88 * s, 104 * s, 18 * s), 8 * s, 8 * s)
+
+
+def _frame_pic(p: QPainter, x: float, y: float, wid: float, hei: float, s: float, kind: int = 0, frame="#C49A6C"):
+    """Tranh treo tường: khung gỗ, bên trong là núi và mặt trời (kind 0) hoặc bông hoa (kind 1)."""
+    _fill(p, QColor(0, 0, 0, 30))
+    p.drawRoundedRect(QRectF(x + 5 * s, y + 7 * s, wid, hei), 4 * s, 4 * s)
+    fc = QColor(frame)
+    _fill(p, _vgrad(y, y + hei, (0, fc.lighter(115)), (1, fc.darker(115))))
+    p.drawRoundedRect(QRectF(x, y, wid, hei), 4 * s, 4 * s)
+    inner = QRectF(x + 9 * s, y + 9 * s, wid - 18 * s, hei - 18 * s)
+    p.fillRect(inner, _vgrad(inner.top(), inner.bottom(), (0, "#FFF8E1"), (1, "#FFE0B2")))
+    p.save()
+    p.setClipRect(inner)
+    if kind == 0:
+        _fill(p, QColor("#FFB74D"))
+        p.drawEllipse(QPointF(inner.right() - inner.width() * 0.28, inner.top() + inner.height() * 0.32), 9 * s, 9 * s)
+        _hills(p, inner.right(), inner.bottom(), inner.bottom() - inner.height() * 0.3, inner.height() * 0.22,
+               QColor("#81C784"), 1.0, 1.6)
+    else:
+        cx, cy = inner.center().x(), inner.center().y()
+        p.setPen(QPen(QColor("#66BB6A"), 3 * s))
+        p.drawLine(QPointF(cx, cy), QPointF(cx, inner.bottom()))
+        _fill(p, QColor("#F48FB1"))
+        for a in range(6):
+            ang = a * math.pi / 3
+            p.drawEllipse(QPointF(cx + 10 * s * math.cos(ang), cy - 6 * s + 10 * s * math.sin(ang)), 8 * s, 8 * s)
+        _fill(p, QColor("#FFD54F"))
+        p.drawEllipse(QPointF(cx, cy - 6 * s), 7 * s, 7 * s)
+    p.restore()
+
+
+def _clock(p: QPainter, cx: float, cy: float, r: float, s: float):
+    _fill(p, QColor(0, 0, 0, 30))
+    p.drawEllipse(QPointF(cx + 4 * s, cy + 6 * s), r, r)
+    _fill(p, _vgrad(cy - r, cy + r, (0, "#FF8A80"), (1, "#E53935")))
+    p.drawEllipse(QPointF(cx, cy), r, r)
+    _fill(p, QColor("#FFFDF7"))
+    p.drawEllipse(QPointF(cx, cy), r * 0.8, r * 0.8)
+    p.setPen(QPen(QColor("#9E9E9E"), 2 * s))
+    for k in range(12):
+        a = k * math.pi / 6
+        p.drawLine(QPointF(cx + r * 0.66 * math.cos(a), cy + r * 0.66 * math.sin(a)),
+                   QPointF(cx + r * 0.74 * math.cos(a), cy + r * 0.74 * math.sin(a)))
+    pen = QPen(QColor("#37474F"), 4 * s)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.drawLine(QPointF(cx, cy), QPointF(cx, cy - r * 0.55))
+    p.drawLine(QPointF(cx, cy), QPointF(cx + r * 0.4, cy + r * 0.1))
+
+
+def _bunting(p: QPainter, x0: float, x1: float, y: float, s: float, sag: float):
+    """Dây cờ đuôi nheo nhiều màu căng ngang."""
+    p.setPen(QPen(QColor("#8D6E63"), 2 * s))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath(QPointF(x0, y))
+    path.quadTo(QPointF((x0 + x1) / 2, y + sag * 2), QPointF(x1, y))
+    p.drawPath(path)
+    colors = ["#EF5350", "#FFCA28", "#66BB6A", "#42A5F5", "#AB47BC", "#FF7043"]
+    n = max(4, int((x1 - x0) / (46 * s)))
+    for i in range(n):
+        t = (i + 0.5) / n
+        px = x0 + (x1 - x0) * t
+        py = y + sag * 4 * t * (1 - t)
+        flag = QPainterPath(QPointF(px - 15 * s, py))
+        flag.lineTo(px + 15 * s, py)
+        flag.lineTo(px, py + 34 * s)
+        flag.closeSubpath()
+        c = QColor(colors[i % len(colors)])
+        _fill(p, _vgrad(py, py + 34 * s, (0, c.lighter(112)), (1, c.darker(110))))
+        p.drawPath(flag)
+
+
+def _lop_hoc(p, w, h, s, rng):
+    floor = h * 0.64
+    _wall(p, w, floor, "#FFF4DC", "#FBE3C0")
+    p.fillRect(QRectF(0, floor - 110 * s, w, 110 * s), _vgrad(floor - 110 * s, floor, (0, "#A8D8C8"), (1, "#86C3AF")))
+    p.fillRect(QRectF(0, floor - 116 * s, w, 8 * s), QColor("#FFFFFF"))
+    _baseboard(p, w, floor, s, "#6FAE98")
+    # bảng xanh có khung gỗ, máng phấn và nét phấn
+    bw = min(w * 0.6, 600 * s)
+    bh = bw * 0.42
+    bx, by = w * 0.5 - bw / 2, floor * 0.3
+    _fill(p, QColor(0, 0, 0, 35))
+    p.drawRoundedRect(QRectF(bx - 10 * s, by - 8 * s, bw + 28 * s, bh + 26 * s), 10 * s, 10 * s)
+    _fill(p, _vgrad(by - 14 * s, by + bh + 14 * s, (0, "#C9925E"), (1, "#8D5B34")))
+    p.drawRoundedRect(QRectF(bx - 16 * s, by - 14 * s, bw + 32 * s, bh + 28 * s), 10 * s, 10 * s)
+    g = QRadialGradient(QPointF(bx + bw * 0.4, by + bh * 0.35), bw * 0.75)
+    g.setColorAt(0, QColor("#3F7D5E"))
+    g.setColorAt(1, QColor("#2A5A43"))
+    _fill(p, QBrush(g))
+    p.drawRect(QRectF(bx, by, bw, bh))
+    _fill(p, QColor(255, 255, 255, 18))  # vết phấn lau dở
+    p.drawRoundedRect(QRectF(bx + bw * 0.55, by + bh * 0.15, bw * 0.35, bh * 0.25), 20 * s, 20 * s)
+    chalk = QPen(QColor(255, 255, 255, 215), 4 * s * bw / (600 * s))
+    chalk.setCapStyle(Qt.PenCapStyle.RoundCap)
+    chalk.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(chalk)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    u = bw / 600  # nét phấn vẽ theo cỡ bảng: chữ A, B, C, phép cộng, ngôi nhà, mặt trời
+    ox, oy = bx + 40 * u, by + 40 * u
+    a = QPainterPath(QPointF(ox, oy + 60 * u))
+    a.lineTo(ox + 22 * u, oy)
+    a.lineTo(ox + 44 * u, oy + 60 * u)
+    a.moveTo(ox + 9 * u, oy + 36 * u)
+    a.lineTo(ox + 35 * u, oy + 36 * u)
+    b = ox + 64 * u
+    a.moveTo(b, oy + 60 * u)
+    a.lineTo(b, oy)
+    a.cubicTo(QPointF(b + 40 * u, oy - 2 * u), QPointF(b + 40 * u, oy + 30 * u), QPointF(b, oy + 30 * u))
+    a.cubicTo(QPointF(b + 46 * u, oy + 28 * u), QPointF(b + 46 * u, oy + 62 * u), QPointF(b, oy + 60 * u))
+    c0 = ox + 160 * u
+    a.moveTo(c0, oy + 8 * u)
+    a.cubicTo(QPointF(c0 - 30 * u, oy - 10 * u), QPointF(c0 - 52 * u, oy + 30 * u), QPointF(c0 - 34 * u, oy + 52 * u))
+    a.cubicTo(QPointF(c0 - 22 * u, oy + 66 * u), QPointF(c0 - 4 * u, oy + 60 * u), QPointF(c0 + 2 * u, oy + 52 * u))
+    p.drawPath(a)
+    m = QPainterPath()  # 1 + 2 = 3
+    yy = oy + 120 * u
+    m.moveTo(ox + 4 * u, yy + 10 * u)
+    m.lineTo(ox + 16 * u, yy)
+    m.lineTo(ox + 16 * u, yy + 50 * u)
+    m.moveTo(ox + 40 * u, yy + 25 * u)
+    m.lineTo(ox + 70 * u, yy + 25 * u)
+    m.moveTo(ox + 55 * u, yy + 10 * u)
+    m.lineTo(ox + 55 * u, yy + 40 * u)
+    m.moveTo(ox + 90 * u, yy + 12 * u)
+    m.cubicTo(QPointF(ox + 100 * u, yy - 6 * u), QPointF(ox + 128 * u, yy + 6 * u), QPointF(ox + 112 * u, yy + 26 * u))
+    m.lineTo(ox + 90 * u, yy + 50 * u)
+    m.lineTo(ox + 124 * u, yy + 50 * u)
+    for dy in (18, 32):
+        m.moveTo(ox + 146 * u, yy + dy * u)
+        m.lineTo(ox + 176 * u, yy + dy * u)
+    m.moveTo(ox + 198 * u, yy + 4 * u)
+    m.cubicTo(QPointF(ox + 230 * u, yy - 4 * u), QPointF(ox + 232 * u, yy + 22 * u), QPointF(ox + 208 * u, yy + 24 * u))
+    m.cubicTo(QPointF(ox + 238 * u, yy + 26 * u), QPointF(ox + 232 * u, yy + 58 * u), QPointF(ox + 196 * u, yy + 48 * u))
+    p.drawPath(m)
+    hx, hy = bx + bw * 0.72, by + bh * 0.82
+    house = QPainterPath(QPointF(hx - 50 * u, hy))
+    house.lineTo(hx - 50 * u, hy - 55 * u)
+    house.lineTo(hx, hy - 100 * u)
+    house.lineTo(hx + 50 * u, hy - 55 * u)
+    house.lineTo(hx + 50 * u, hy)
+    house.closeSubpath()
+    house.addRect(QRectF(hx - 14 * u, hy - 36 * u, 28 * u, 36 * u))
+    p.drawPath(house)
+    sx_, sy_ = bx + bw * 0.88, by + bh * 0.22
+    p.drawEllipse(QPointF(sx_, sy_), 22 * u, 22 * u)
+    for k in range(8):
+        ang = k * math.pi / 4
+        p.drawLine(QPointF(sx_ + 32 * u * math.cos(ang), sy_ + 32 * u * math.sin(ang)),
+                   QPointF(sx_ + 44 * u * math.cos(ang), sy_ + 44 * u * math.sin(ang)))
+    _fill(p, _vgrad(by + bh, by + bh + 16 * s, (0, "#B07A4A"), (1, "#7A4D2B")))
+    p.drawRoundedRect(QRectF(bx - 6 * s, by + bh + 4 * s, bw + 12 * s, 14 * s), 5 * s, 5 * s)
+    for k, col in enumerate(("#FFFFFF", "#FFF59D", "#F8BBD0")):
+        _fill(p, QColor(col))
+        p.drawRoundedRect(QRectF(bx + bw * 0.1 + k * 34 * s, by + bh + 1 * s, 24 * s, 7 * s), 3 * s, 3 * s)
+    _bunting(p, 0, w, floor * 0.06, s, 26 * s)
+    # đồng hồ, cửa sổ, kệ sách và quả địa cầu hai bên bảng
+    side = (w - bw) / 2
+    if side > 150 * s:  # khung ngang: hai bên bảng còn chỗ
+        _window(p, side * 0.5 - 75 * s, floor * 0.22, 150 * s, 190 * s, s, curtain="#FFB74D")
+        _clock(p, w - side * 0.5, floor * 0.22, 42 * s, s)
+        shelf_x = w - side * 0.5
+    else:  # khung dọc: đồng hồ trên bảng, cửa sổ thì bỏ
+        _clock(p, w * 0.5, by - 70 * s, 34 * s, s)
+        shelf_x = w * 0.86
+    sy = floor - 16 * s
+    _fill(p, _vgrad(sy - 150 * s, sy, (0, "#C9925E"), (1, "#8D5B34")))
+    p.drawRoundedRect(QRectF(shelf_x - 70 * s, sy - 150 * s, 140 * s, 150 * s), 6 * s, 6 * s)
+    _fill(p, QColor("#6D4426"))
+    for k in range(2):
+        p.drawRect(QRectF(shelf_x - 60 * s, sy - 140 * s + k * 70 * s, 120 * s, 58 * s))
+    books = ["#EF5350", "#42A5F5", "#FFCA28", "#66BB6A", "#AB47BC", "#FF7043"]
+    for k in range(2):
+        x = shelf_x - 58 * s
+        base = sy - 82 * s + k * 70 * s
+        while x < shelf_x + 50 * s:
+            bwid = rng.uniform(10, 18) * s
+            bh_ = rng.uniform(36, 52) * s
+            c = QColor(rng.choice(books))
+            _fill(p, _vgrad(base - bh_, base, (0, c.lighter(110)), (1, c.darker(110))))
+            p.drawRoundedRect(QRectF(x, base - bh_, bwid, bh_), 2 * s, 2 * s)
+            x += bwid + 2 * s
+    gx, gy = shelf_x, sy - 150 * s  # quả địa cầu trên nóc kệ
+    _fill(p, QColor("#8D6E63"))
+    p.drawRect(QRectF(gx - 4 * s, gy - 30 * s, 8 * s, 30 * s))
+    p.drawRoundedRect(QRectF(gx - 24 * s, gy - 8 * s, 48 * s, 8 * s), 4 * s, 4 * s)
+    g = QRadialGradient(QPointF(gx - 10 * s, gy - 70 * s), 46 * s)
+    g.setColorAt(0, QColor("#81D4FA"))
+    g.setColorAt(1, QColor("#1E88E5"))
+    _fill(p, QBrush(g))
+    p.drawEllipse(QPointF(gx, gy - 62 * s), 34 * s, 34 * s)
+    _fill(p, QColor("#7CB342"))
+    p.drawEllipse(QPointF(gx - 12 * s, gy - 72 * s), 13 * s, 9 * s)
+    p.drawEllipse(QPointF(gx + 14 * s, gy - 52 * s), 10 * s, 13 * s)
+    _wood_floor(p, w, floor, h, s)
+    if w > h:  # khung ngang: bàn học hai bên mép, chừa giữa cho nhân vật
+        for x in (0.07, 0.93):
+            dx, base, k = w * x, floor + (h - floor) * 0.62, s * 1.25
+            _fill(p, QColor(0, 0, 0, 28))
+            p.drawEllipse(QRectF(dx - 80 * k, base - 8 * k, 160 * k, 16 * k))
+            _fill(p, QColor("#5D4037"))
+            for lx in (-58, 50):
+                p.drawRoundedRect(QRectF(dx + lx * k, base - 96 * k, 8 * k, 96 * k), 3 * k, 3 * k)
+            _fill(p, _vgrad(base - 110 * k, base - 88 * k, (0, "#E8B985"), (1, "#B07A4A")))
+            p.drawRoundedRect(QRectF(dx - 74 * k, base - 112 * k, 148 * k, 22 * k), 6 * k, 6 * k)
+            _fill(p, _vgrad(base - 92 * k, base - 70 * k, (0, "#C48C58"), (1, "#8D5B34")))
+            p.drawRect(QRectF(dx - 64 * k, base - 90 * k, 128 * k, 18 * k))
+            for j, col in enumerate(("#FF8A65", "#4FC3F7")):  # sách và hộp bút trên bàn
+                c = QColor(col)
+                _fill(p, _vgrad(base - 130 * k, base - 112 * k, (0, c.lighter(110)), (1, c.darker(110))))
+                p.drawRoundedRect(QRectF(dx - 50 * k + j * 4 * k, base - 122 * k - j * 10 * k, 56 * k, 10 * k), 3 * k, 3 * k)
+            _fill(p, QColor("#FFCA28"))
+            p.drawRoundedRect(QRectF(dx + 22 * k, base - 132 * k, 12 * k, 20 * k), 3 * k, 3 * k)
+
+def _building(p: QPainter, x: float, base: float, wid: float, hei: float, s: float, color: str,
+              rng: random.Random, roof: str = "flat", lit: float = 0.25):
+    c = QColor(color)
+    _fill(p, _vgrad(base - hei, base, (0, c.lighter(108)), (1, c.darker(108))))
+    p.drawRect(QRectF(x, base - hei, wid, hei))
+    _fill(p, QColor(0, 0, 0, 22))
+    p.drawRect(QRectF(x + wid * 0.78, base - hei, wid * 0.22, hei))
+    if roof == "flat":
+        _fill(p, c.darker(118))
+        p.drawRect(QRectF(x - 6 * s, base - hei - 10 * s, wid + 12 * s, 12 * s))
+    else:
+        r = QPainterPath(QPointF(x - 10 * s, base - hei))
+        r.lineTo(x + wid / 2, base - hei - wid * 0.35)
+        r.lineTo(x + wid + 10 * s, base - hei)
+        r.closeSubpath()
+        _fill(p, _vgrad(base - hei - wid * 0.35, base - hei, (0, "#EF7A5A"), (1, "#C0533A")))
+        p.drawPath(r)
+    cols = max(2, int(wid / (34 * s)))
+    rows = max(1, int((hei - 30 * s) / (42 * s)))
+    ww = wid / cols * 0.55
+    for r_ in range(rows):
+        for c_ in range(cols):
+            wx = x + (c_ + 0.22) * wid / cols
+            wy = base - hei + 18 * s + r_ * 42 * s
+            if wy + 26 * s > base - 8 * s:
+                continue
+            col = "#FFE9A8" if rng.random() < lit else "#BFE3F5"
+            _fill(p, _vgrad(wy, wy + 26 * s, (0, QColor(col).lighter(108)), (1, QColor(col).darker(108))))
+            p.drawRoundedRect(QRectF(wx, wy, ww, 26 * s), 3 * s, 3 * s)
+            _fill(p, QColor(255, 255, 255, 120))
+            p.drawRect(QRectF(wx + 3 * s, wy + 3 * s, ww * 0.25, 10 * s))
+
+
+def _shop(p: QPainter, x: float, base: float, wid: float, s: float, awning: str, wall: str):
+    """Cửa hàng tầng trệt: tường, tủ kính, cửa và mái hiên sọc vỏ sò."""
+    hei = 120 * s
+    c = QColor(wall)
+    _fill(p, _vgrad(base - hei, base, (0, c.lighter(105)), (1, c.darker(108))))
+    p.drawRect(QRectF(x, base - hei, wid, hei))
+    _fill(p, _vgrad(base - 80 * s, base, (0, "#D9F1FB"), (1, "#9FD3EC")))
+    p.drawRoundedRect(QRectF(x + 12 * s, base - 82 * s, wid * 0.55, 66 * s), 4 * s, 4 * s)
+    _fill(p, QColor(255, 255, 255, 140))
+    p.drawRect(QRectF(x + 20 * s, base - 76 * s, 10 * s, 50 * s))
+    _fill(p, _vgrad(base - 90 * s, base, (0, "#8D6E63"), (1, "#5D4037")))
+    p.drawRoundedRect(QRectF(x + wid * 0.66, base - 92 * s, wid * 0.26, 92 * s), 4 * s, 4 * s)
+    _fill(p, QColor("#FFD54F"))
+    p.drawEllipse(QPointF(x + wid * 0.7, base - 46 * s), 3.5 * s, 3.5 * s)
+    a = QColor(awning)
+    n = max(3, int(wid / (36 * s)))
+    sw = (wid + 16 * s) / n
+    top = base - hei - 6 * s
+    for i in range(n):
+        x0 = x - 8 * s + i * sw
+        path = QPainterPath(QPointF(x0, top))
+        path.lineTo(x0 + sw, top)
+        path.lineTo(x0 + sw, top + 30 * s)
+        path.arcTo(QRectF(x0, top + 30 * s - sw / 2, sw, sw), 0, -180)
+        path.closeSubpath()
+        col = a if i % 2 == 0 else QColor("#FFFFFF")
+        _fill(p, _vgrad(top, top + 30 * s + sw / 2, (0, col.lighter(108)), (1, col.darker(110))))
+        p.drawPath(path)
+
+
+def _lamp_post(p: QPainter, x: float, base: float, s: float, glow: bool = False):
+    _fill(p, _vgrad(base - 230 * s, base, (0, "#546E7A"), (1, "#37474F")))
+    p.drawRoundedRect(QRectF(x - 5 * s, base - 220 * s, 10 * s, 220 * s), 4 * s, 4 * s)
+    p.drawRoundedRect(QRectF(x - 14 * s, base - 14 * s, 28 * s, 14 * s), 5 * s, 5 * s)
+    if glow:
+        _glow(p, x, base - 238 * s, 70 * s, "#FFE082", 130)
+    _fill(p, _vgrad(base - 262 * s, base - 222 * s, (0, "#FFF8E1"), (1, "#FFD54F")))
+    p.drawRoundedRect(QRectF(x - 16 * s, base - 260 * s, 32 * s, 40 * s), 10 * s, 10 * s)
+    _fill(p, QColor("#37474F"))
+    p.drawRoundedRect(QRectF(x - 20 * s, base - 268 * s, 40 * s, 10 * s), 5 * s, 5 * s)
+
+
+def _thanh_pho(p, w, h, s, rng):
+    hz = h * 0.6
+    _sky(p, w, h, hz, "#66B6EC", "#DDF0FA")
+    _glow(p, w * 0.8, h * 0.1, min(w, h) * 0.3, "#FFF6D5", 210)
+    for x, y, k in ((0.08, 0.1, 0.9), (0.5, 0.06, 0.7), (0.7, 0.2, 0.55)):
+        _cloud(p, w * x, h * y, s * k)
+    x = -20 * s  # dãy nhà cao tầng xa, mờ xanh
+    while x < w:
+        wid, hei = rng.uniform(60, 110) * s, rng.uniform(160, 330) * s
+        _fill(p, _vgrad(hz - hei, hz, (0, "#B9D6EA"), (1, "#C9E1EE")))
+        p.drawRect(QRectF(x, hz - hei - 20 * s, wid, hei))
+        x += wid + rng.uniform(4, 14) * s
+    palette = ["#F6C28B", "#F29E8E", "#A9D3E9", "#C5B3E6", "#F7D98C", "#9ED5B8"]
+    awnings = ["#E85D5D", "#3E9BD6", "#43A047", "#F4A340", "#8E5BD6"]
+    street = hz + 30 * s
+    x, i = -10 * s, 0
+    while x < w:
+        wid = rng.uniform(150, 210) * s
+        hei = rng.uniform(250, 380) * s
+        _building(p, x, street - 120 * s, wid, hei - 120 * s, s, palette[i % len(palette)], rng,
+                  "peak" if i % 3 == 1 else "flat")
+        _shop(p, x, street, wid, s, awnings[i % len(awnings)], palette[(i + 2) % len(palette)])
+        x += wid
+        i += 1
+    p.fillRect(QRectF(0, street, w, 50 * s), _vgrad(street, street + 50 * s, (0, "#D7D2CC"), (1, "#C2BBB3")))
+    p.setPen(QPen(QColor(255, 255, 255, 90), 2 * s))
+    for k in range(int(w / (60 * s)) + 1):
+        p.drawLine(QPointF(k * 60 * s, street), QPointF(k * 60 * s - 10 * s, street + 50 * s))
+    p.fillRect(QRectF(0, street + 50 * s, w, 12 * s), QColor("#9E968C"))  # bó vỉa
+    road = street + 62 * s
+    p.fillRect(QRectF(0, road, w, h - road), _vgrad(road, h, (0, "#8A8F99"), (1, "#5F646E")))
+    for k in range(int(w / (120 * s)) + 2):  # vạch kẻ đường
+        _fill(p, QColor(255, 255, 255, 200))
+        p.drawRoundedRect(QRectF(k * 120 * s - 20 * s, road + (h - road) * 0.42, 60 * s, 8 * s), 4 * s, 4 * s)
+    zx = w * 0.5  # vạch qua đường giữa khung
+    for k in range(-3, 4):
+        path = QPainterPath(QPointF(zx + k * 46 * s - 14 * s, road + 6 * s))
+        path.lineTo(zx + k * 46 * s + 14 * s, road + 6 * s)
+        path.lineTo(zx + k * 62 * s + 20 * s, h)
+        path.lineTo(zx + k * 62 * s - 20 * s, h)
+        path.closeSubpath()
+        _fill(p, QColor(255, 255, 255, 150))
+        p.drawPath(path)
+    for xf in (0.1, 0.9):
+        _lamp_post(p, w * xf, street + 40 * s, s)
+    for xf in (0.32, 0.7):  # cây trên vỉa hè
+        if 0.2 * w < w * xf < 0.8 * w:
+            _tree_round(p, w * xf, street + 36 * s, s * 0.7, "#66BB6A")
+    tx = w * 0.97 if w > h else w * 0.94  # đèn giao thông
+    _fill(p, QColor("#455A64"))
+    p.drawRect(QRectF(tx - 4 * s, street - 150 * s, 8 * s, 190 * s))
+    _fill(p, _vgrad(street - 230 * s, street - 140 * s, (0, "#37474F"), (1, "#263238")))
+    p.drawRoundedRect(QRectF(tx - 20 * s, street - 236 * s, 40 * s, 96 * s), 10 * s, 10 * s)
+    for k, col in enumerate(("#5D2B2B", "#5D4E21", "#66E07A")):
+        if k == 2:
+            _glow(p, tx, street - 158 * s, 24 * s, "#7CFF8E", 150)
+        _fill(p, QColor(col))
+        p.drawEllipse(QPointF(tx, street - 218 * s + k * 30 * s), 10 * s, 10 * s)
+
+
+def _bench(p: QPainter, x: float, base: float, s: float):
+    _fill(p, QColor("#455A64"))
+    for lx in (-62, 52):
+        p.drawRoundedRect(QRectF(x + lx * s, base - 50 * s, 10 * s, 50 * s), 3 * s, 3 * s)
+    wood = QColor("#C8864F")
+    for k, yy in enumerate((-60, -78, -112, -134)):
+        _fill(p, _vgrad(base + yy * s, base + (yy + 14) * s, (0, wood.lighter(112)), (1, wood.darker(112))))
+        p.drawRoundedRect(QRectF(x - 76 * s, base + yy * s, 152 * s, 14 * s), 5 * s, 5 * s)
+    _fill(p, QColor("#455A64"))
+    for lx in (-58, 50):
+        p.drawRect(QRectF(x + lx * s, base - 140 * s, 8 * s, 80 * s))
+
+
+def _cong_vien(p, w, h, s, rng):
+    hz = h * 0.52
+    _sky(p, w, h, hz, "#72BDEE", "#E0F3FB")
+    _glow(p, w * 0.15, h * 0.1, min(w, h) * 0.3, "#FFF6D5", 210)
+    for x, y, k in ((0.35, 0.08, 0.85), (0.72, 0.15, 0.7)):
+        _cloud(p, w * x, h * y, s * k)
+    x = w * 0.45  # nhà cao tầng xa sau rặng cây
+    while x < w * 1.05:
+        wid, hei = rng.uniform(50, 80) * s, rng.uniform(110, 210) * s
+        _fill(p, _vgrad(hz - hei, hz, (0, "#C3DCEB"), (1, "#D2E6EE")))
+        p.drawRect(QRectF(x, hz - hei, wid, hei))
+        x += wid + rng.uniform(6, 20) * s
+    wx, wy, wr = w * 0.22, hz - 60 * s, 110 * s  # vòng quay xa
+    p.setPen(QPen(QColor("#E3A8B8"), 4 * s))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(wx, wy), wr, wr)
+    for k in range(8):
+        a = k * math.pi / 4
+        p.drawLine(QPointF(wx, wy), QPointF(wx + wr * math.cos(a), wy + wr * math.sin(a)))
+    p.drawLine(QPointF(wx, wy), QPointF(wx - 50 * s, hz + 20 * s))
+    p.drawLine(QPointF(wx, wy), QPointF(wx + 50 * s, hz + 20 * s))
+    for k in range(8):
+        a = k * math.pi / 4 + 0.2
+        c = QColor(["#F48FB1", "#FFD54F", "#81D4FA", "#A5D6A7"][k % 4])
+        _fill(p, c)
+        p.drawRoundedRect(QRectF(wx + wr * math.cos(a) - 11 * s, wy + wr * math.sin(a) - 6 * s, 22 * s, 18 * s), 5 * s, 5 * s)
+    _hills(p, w, h, hz + 10 * s, 24 * s, _vgrad(hz - 30 * s, hz + 40 * s, (0, "#8FC98A"), (1, "#78B970")), 0.9, 2.2)
+    for k in range(int(w / (90 * s)) + 2):  # rặng cây xa
+        _tree_round(p, k * 90 * s + rng.uniform(-20, 20) * s, hz + 30 * s, s * 0.55, "#7CB872")
+    _hills(p, w, h, hz + 40 * s, 10 * s, _vgrad(hz, h, (0, "#A6DA8E"), (1, "#6EB65E")), 2.0, 1.0)
+    path = QPainterPath(QPointF(0, hz + 150 * s))  # lối đi lát gạch uốn ngang
+    path.cubicTo(QPointF(w * 0.35, hz + 90 * s), QPointF(w * 0.65, hz + 210 * s), QPointF(w, hz + 130 * s))
+    path.lineTo(w, hz + 230 * s)
+    path.cubicTo(QPointF(w * 0.65, hz + 320 * s), QPointF(w * 0.35, hz + 190 * s), QPointF(0, hz + 260 * s))
+    path.closeSubpath()
+    _fill(p, _vgrad(hz + 90 * s, hz + 320 * s, (0, "#EBDCC2"), (1, "#D7C2A0")))
+    p.drawPath(path)
+    fx, fy = w * 0.5, hz + 110 * s  # đài phun nước
+    _fill(p, _vgrad(fy - 30 * s, fy + 20 * s, (0, "#CFD8DC"), (1, "#90A4AE")))
+    p.drawEllipse(QRectF(fx - 110 * s, fy - 26 * s, 220 * s, 52 * s))
+    _fill(p, _vgrad(fy - 20 * s, fy + 10 * s, (0, "#81D4FA"), (1, "#4FA3D1")))
+    p.drawEllipse(QRectF(fx - 96 * s, fy - 20 * s, 192 * s, 36 * s))
+    _fill(p, _vgrad(fy - 80 * s, fy, (0, "#ECEFF1"), (1, "#B0BEC5")))
+    p.drawRect(QRectF(fx - 10 * s, fy - 80 * s, 20 * s, 80 * s))
+    p.drawEllipse(QRectF(fx - 46 * s, fy - 92 * s, 92 * s, 20 * s))
+    pen = QPen(QColor(225, 245, 254, 220), 5 * s)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for sx in (-1, 1):
+        for k in range(3):
+            arc = QPainterPath(QPointF(fx, fy - 100 * s))
+            arc.quadTo(QPointF(fx + sx * (30 + k * 18) * s, fy - (150 - k * 12) * s), QPointF(fx + sx * (50 + k * 18) * s, fy - 10 * s))
+            p.drawPath(arc)
+    _glow(p, fx, fy - 110 * s, 30 * s, "#FFFFFF", 160)
+    _bench(p, w * 0.15 if w > h else w * 0.2, hz + 200 * s, s * 0.9)
+    _lamp_post(p, w * 0.83, hz + 210 * s, s * 0.9)
+    for x, sc in ((0.03, 1.5), (0.97, 1.6)):
+        _tree_round(p, w * x, hz + 160 * s * sc, s * sc, "#57B05A")
+    for x0 in (0.3, 0.68):  # bồn hoa
+        bx, by = w * x0, hz + 250 * s
+        _fill(p, _vgrad(by - 10 * s, by + 30 * s, (0, "#BCAAA4"), (1, "#8D6E63")))
+        p.drawRoundedRect(QRectF(bx - 70 * s, by, 140 * s, 30 * s), 12 * s, 12 * s)
+        _fill(p, QColor("#66BB6A"))
+        p.drawEllipse(QRectF(bx - 66 * s, by - 22 * s, 132 * s, 40 * s))
+        for k in range(9):
+            col = QColor(["#EF5350", "#FFCA28", "#F48FB1", "#FFFFFF"][k % 4])
+            cx, cy = bx - 52 * s + k * 13 * s, by - 8 * s - 10 * s * math.sin(k * 1.3) ** 2
+            _fill(p, col)
+            for a in range(5):
+                ang = a * 2 * math.pi / 5
+                p.drawEllipse(QPointF(cx + 5 * s * math.cos(ang), cy + 5 * s * math.sin(ang)), 4 * s, 4 * s)
+            _fill(p, QColor("#FFB300"))
+            p.drawEllipse(QPointF(cx, cy), 3 * s, 3 * s)
+    bx, by = w * (0.88 if w > h else 0.8), hz + 60 * s  # chùm bóng bay buộc vào cột đèn
+    for k, (dx, dy, col) in enumerate(((-24, -40, "#EF5350"), (10, -60, "#42A5F5"), (34, -30, "#FFCA28"))):
+        cx, cy = bx + dx * s, by + dy * s
+        p.setPen(QPen(QColor("#757575"), 1.5 * s))
+        p.drawLine(QPointF(cx, cy + 26 * s), QPointF(w * 0.83 + 8 * s, hz + 30 * s))
+        g = QRadialGradient(QPointF(cx - 8 * s, cy - 10 * s), 34 * s)
+        g.setColorAt(0, QColor(col).lighter(140))
+        g.setColorAt(1, QColor(col))
+        _fill(p, QBrush(g))
+        p.drawEllipse(QPointF(cx, cy), 21 * s, 26 * s)
+    _grass(p, w, hz + 260 * s, h, s, rng, "#5FA84F", 60)
+    _flowers(p, w, hz + 280 * s, h, s, rng, 14)
+
+
+def _bed(p: QPainter, x: float, base: float, s: float, flip: int = 1):
+    """Giường đơn nhìn nghiêng: đầu giường gỗ bo tròn, nệm, gối, chăn chấm bi."""
+    hb = QPainterPath()
+    x0 = x if flip > 0 else x - 60 * s
+    hb.addRoundedRect(QRectF(x0, base - 190 * s, 60 * s, 190 * s), 24 * s, 24 * s)
+    _fill(p, _vgrad(base - 190 * s, base, (0, "#D7A574"), (1, "#A8743F")))
+    p.drawPath(hb)
+    ln = 300 * s
+    bx = x + 30 * s if flip > 0 else x - 30 * s - ln
+    _fill(p, _vgrad(base - 40 * s, base, (0, "#B98552"), (1, "#8A5A30")))
+    p.drawRoundedRect(QRectF(bx, base - 44 * s, ln, 30 * s), 8 * s, 8 * s)
+    p.drawRect(QRectF(bx + (ln - 14 * s if flip > 0 else 4 * s), base - 30 * s, 10 * s, 30 * s))
+    _fill(p, _vgrad(base - 80 * s, base - 40 * s, (0, "#FFFFFF"), (1, "#E3E7EE")))
+    p.drawRoundedRect(QRectF(bx, base - 82 * s, ln, 44 * s), 16 * s, 16 * s)
+    px = bx + 14 * s if flip > 0 else bx + ln - 104 * s
+    _fill(p, _vgrad(base - 118 * s, base - 76 * s, (0, "#FFFFFF"), (1, "#DDE3EC")))
+    p.drawRoundedRect(QRectF(px, base - 116 * s, 90 * s, 42 * s), 20 * s, 20 * s)
+    qx = bx + 100 * s if flip > 0 else bx
+    blanket = QPainterPath(QPointF(qx, base - 92 * s))
+    blanket.lineTo(qx + ln - 100 * s, base - 92 * s)
+    blanket.quadTo(QPointF(qx + ln - 90 * s, base - 40 * s), QPointF(qx + ln - 96 * s, base - 22 * s))
+    blanket.lineTo(qx + 6 * s, base - 22 * s)
+    blanket.closeSubpath()
+    _fill(p, _vgrad(base - 92 * s, base - 22 * s, (0, "#90CAF9"), (1, "#5C9CE6")))
+    p.drawPath(blanket)
+    _fill(p, QColor(255, 255, 255, 170))
+    for k in range(9):
+        p.drawEllipse(QPointF(qx + 20 * s + (k % 5) * 40 * s + (k // 5) * 20 * s, base - 76 * s + (k // 5) * 26 * s), 5 * s, 5 * s)
+
+
+def _lamp_table(p: QPainter, x: float, base: float, s: float):
+    _fill(p, _vgrad(base - 90 * s, base, (0, "#E8C39A"), (1, "#B98552")))
+    p.drawRoundedRect(QRectF(x - 40 * s, base - 90 * s, 80 * s, 90 * s), 8 * s, 8 * s)
+    _fill(p, QColor("#8A5A30"))
+    p.drawRoundedRect(QRectF(x - 32 * s, base - 70 * s, 64 * s, 26 * s), 5 * s, 5 * s)
+    _fill(p, QColor("#FFD54F"))
+    p.drawEllipse(QPointF(x, base - 57 * s), 4 * s, 4 * s)
+    _fill(p, QColor("#90A4AE"))
+    p.drawRect(QRectF(x - 3 * s, base - 140 * s, 6 * s, 50 * s))
+    p.drawEllipse(QRectF(x - 18 * s, base - 98 * s, 36 * s, 10 * s))
+    _glow(p, x, base - 150 * s, 80 * s, "#FFE9B0", 120)
+    shade = QPainterPath(QPointF(x - 22 * s, base - 178 * s))
+    shade.lineTo(x + 22 * s, base - 178 * s)
+    shade.lineTo(x + 38 * s, base - 132 * s)
+    shade.lineTo(x - 38 * s, base - 132 * s)
+    shade.closeSubpath()
+    _fill(p, _vgrad(base - 178 * s, base - 132 * s, (0, "#FFF3D6"), (1, "#FFCC80")))
+    p.drawPath(shade)
+
+
+def _rug(p: QPainter, cx: float, cy: float, rw: float, rh: float, s: float, color: str):
+    c = QColor(color)
+    _fill(p, QColor(0, 0, 0, 25))
+    p.drawEllipse(QPointF(cx, cy + 6 * s), rw, rh)
+    g = QRadialGradient(QPointF(cx, cy), rw)
+    g.setColorAt(0, c.lighter(115))
+    g.setColorAt(1, c.darker(108))
+    _fill(p, QBrush(g))
+    p.drawEllipse(QPointF(cx, cy), rw, rh)
+    p.setPen(QPen(QColor(255, 255, 255, 120), 4 * s))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(cx, cy), rw * 0.8, rh * 0.75)
+
+
+def _phong_ngu(p, w, h, s, rng):
+    floor = h * 0.66
+    _wall(p, w, floor, "#E6E0FA", "#F4EEFB")
+    for _ in range(int(w * floor / (9000 * s * s)) + 10):  # giấy dán tường hoạ tiết sao nhỏ
+        x, y = rng.uniform(0, w), rng.uniform(0, floor - 30 * s)
+        _fill(p, QColor(255, 255, 255, 170))
+        r = 5 * s
+        star = QPainterPath(QPointF(x, y - r))
+        for k in range(1, 10):
+            a = -math.pi / 2 + k * math.pi / 5
+            rr = r if k % 2 == 0 else r * 0.45
+            star.lineTo(x + rr * math.cos(a), y + rr * math.sin(a))
+        star.closeSubpath()
+        p.drawPath(star)
+    _baseboard(p, w, floor, s)
+    win_w = min(w * 0.3, 260 * s)
+    _window(p, w * 0.5 - win_w / 2, floor * 0.18, win_w, floor * 0.42, s, curtain="#CE93D8")
+    _bunting(p, w * 0.05, w * 0.95, floor * 0.07, s, 18 * s)
+    if w > h:
+        _frame_pic(p, w * 0.73, floor * 0.2, 110 * s, 86 * s, s, 1)
+        _frame_pic(p, w * 0.18, floor * 0.24, 90 * s, 110 * s, s, 0)
+    else:
+        _frame_pic(p, w * 0.06, floor * 0.12, 80 * s, 66 * s, s, 1)
+    shelf_y = floor * 0.66  # kệ treo có gấu bông và sách
+    sx0 = w * (0.72 if w > h else 0.66)
+    _fill(p, _vgrad(shelf_y, shelf_y + 14 * s, (0, "#D7A574"), (1, "#A8743F")))
+    p.drawRoundedRect(QRectF(sx0, shelf_y, 170 * s, 14 * s), 4 * s, 4 * s)
+    bear = QColor("#C8956A")
+    for dx, dy, r in ((0, -30, 26), (-20, -54, 9), (20, -54, 9), (0, -58, 20)):
+        _fill(p, QBrush(_soft(bear, sx0 + 40 * s + dx * s, shelf_y + dy * s, r * s)))
+        p.drawEllipse(QPointF(sx0 + 40 * s + dx * s, shelf_y + dy * s), r * s, r * s)
+    _fill(p, QColor("#3E2723"))
+    for dx in (-7, 7):
+        p.drawEllipse(QPointF(sx0 + 40 * s + dx * s, shelf_y - 60 * s), 2.6 * s, 2.6 * s)
+    for k, col in enumerate(("#EF5350", "#42A5F5", "#FFCA28", "#66BB6A")):
+        _fill(p, QColor(col))
+        p.drawRoundedRect(QRectF(sx0 + 90 * s + k * 17 * s, shelf_y - 50 * s + (k % 2) * 6 * s, 14 * s, 50 * s - (k % 2) * 6 * s), 2 * s, 2 * s)
+    _wood_floor(p, w, floor, h, s, "#E9C9A0", "#C29467")
+    _rug(p, w * 0.5, floor + (h - floor) * 0.55, min(w * 0.42, 420 * s), (h - floor) * 0.3, s, "#F8BBD0")
+    if w > h:
+        _bed(p, 0, floor + 40 * s, s)
+        _lamp_table(p, w * 0.86, floor + 30 * s, s)
+    else:
+        _bed(p, 0, floor + 40 * s, s * 0.72)
+        _lamp_table(p, w * 0.86, floor + 30 * s, s * 0.9)
+
+
+def _soft(c: QColor, cx: float, cy: float, r: float) -> QRadialGradient:
+    g = QRadialGradient(QPointF(cx - r * 0.35, cy - r * 0.4), r * 1.3)
+    g.setColorAt(0, c.lighter(125))
+    g.setColorAt(1, c.darker(115))
+    return g
+
+
+def _sofa(p: QPainter, cx: float, base: float, s: float, color: str):
+    c = QColor(color)
+    sw = 360 * s
+    _fill(p, QColor(0, 0, 0, 30))
+    p.drawEllipse(QRectF(cx - sw / 2 - 10 * s, base - 14 * s, sw + 20 * s, 26 * s))
+    _fill(p, _vgrad(base - 170 * s, base - 70 * s, (0, c.lighter(112)), (1, c.darker(105))))
+    p.drawRoundedRect(QRectF(cx - sw / 2 + 20 * s, base - 170 * s, sw - 40 * s, 110 * s), 30 * s, 30 * s)
+    p.setPen(QPen(c.darker(118), 2.5 * s))
+    p.drawLine(QPointF(cx, base - 160 * s), QPointF(cx, base - 80 * s))
+    _fill(p, _vgrad(base - 90 * s, base - 30 * s, (0, c.lighter(108)), (1, c.darker(112))))
+    p.drawRoundedRect(QRectF(cx - sw / 2 + 30 * s, base - 92 * s, sw - 60 * s, 60 * s), 20 * s, 20 * s)
+    for sx in (-1, 1):
+        ax = cx + sx * (sw / 2 - 30 * s)
+        _fill(p, QBrush(_soft(c, ax, base - 90 * s, 50 * s)))
+        p.drawRoundedRect(QRectF(ax - 34 * s, base - 130 * s, 68 * s, 110 * s), 30 * s, 30 * s)
+    _fill(p, QColor("#6D4C41"))
+    for sx in (-1, 1):
+        p.drawRoundedRect(QRectF(cx + sx * (sw / 2 - 40 * s) - 6 * s, base - 24 * s, 12 * s, 24 * s), 3 * s, 3 * s)
+    for dx, col in ((-80, "#FFD54F"), (80, "#80CBC4")):  # gối tựa
+        pc = QColor(col)
+        _fill(p, QBrush(_soft(pc, cx + dx * s, base - 118 * s, 40 * s)))
+        p.drawRoundedRect(QRectF(cx + dx * s - 38 * s, base - 150 * s, 76 * s, 64 * s), 20 * s, 20 * s)
+
+
+def _phong_khach(p, w, h, s, rng):
+    floor = h * 0.66
+    _wall(p, w, floor, "#FFF1DE", "#FCE7CC")
+    pen = QPen(QColor(230, 196, 150, 70), 10 * s)  # sọc tường dọc
+    p.setPen(pen)
+    for k in range(int(w / (60 * s)) + 1):
+        p.drawLine(QPointF(k * 60 * s, 0), QPointF(k * 60 * s, floor))
+    _baseboard(p, w, floor, s, "#FFFFFF")
+    if w > h:
+        _window(p, w * 0.08, floor * 0.18, 200 * s, floor * 0.48, s, curtain="#81C784")
+        _frame_pic(p, w * 0.5 - 140 * s, floor * 0.22, 130 * s, 96 * s, s, 0)
+        _frame_pic(p, w * 0.5 + 20 * s, floor * 0.18, 90 * s, 116 * s, s, 1)
+        _clock(p, w * 0.86, floor * 0.26, 36 * s, s)
+    else:
+        _frame_pic(p, w * 0.5 - 110 * s, floor * 0.3, 110 * s, 86 * s, s, 0)
+        _frame_pic(p, w * 0.5 + 20 * s, floor * 0.26, 80 * s, 104 * s, s, 1)
+        _clock(p, w * 0.82, floor * 0.12, 30 * s, s)
+    for k, xf in enumerate((0.38, 0.62) if w > h else (0.3, 0.7)):  # đèn thả trần
+        x = w * xf
+        p.setPen(QPen(QColor("#8D6E63"), 2 * s))
+        p.drawLine(QPointF(x, 0), QPointF(x, floor * 0.1))
+        _glow(p, x, floor * 0.1 + 26 * s, 70 * s, "#FFE9B0", 110)
+        shade = QPainterPath(QPointF(x - 14 * s, floor * 0.1))
+        shade.lineTo(x + 14 * s, floor * 0.1)
+        shade.lineTo(x + 34 * s, floor * 0.1 + 34 * s)
+        shade.lineTo(x - 34 * s, floor * 0.1 + 34 * s)
+        shade.closeSubpath()
+        _fill(p, _vgrad(floor * 0.1, floor * 0.1 + 34 * s, (0, "#FFAB91"), (1, "#F4511E")))
+        p.drawPath(shade)
+    _wood_floor(p, w, floor, h, s, "#DDB58A", "#AE7D4F")
+    _sofa(p, w * 0.5, floor + 24 * s, s * (1.0 if w > h else 0.95), "#7FA7D9")
+    _rug(p, w * 0.5, floor + (h - floor) * 0.58, min(w * 0.45, 460 * s), (h - floor) * 0.3, s, "#FFCC80")
+    _plant(p, w * 0.06 if w > h else w * 0.1, floor + 40 * s, s)
+    if w > h:  # tủ thấp có sách và bình hoa
+        cx, base = w * 0.86, floor + 30 * s
+        _fill(p, _vgrad(base - 110 * s, base, (0, "#E8C39A"), (1, "#B98552")))
+        p.drawRoundedRect(QRectF(cx - 90 * s, base - 110 * s, 180 * s, 110 * s), 8 * s, 8 * s)
+        _fill(p, QColor("#8A5A30"))
+        p.drawRoundedRect(QRectF(cx - 80 * s, base - 96 * s, 75 * s, 80 * s), 5 * s, 5 * s)
+        p.drawRoundedRect(QRectF(cx + 5 * s, base - 96 * s, 75 * s, 80 * s), 5 * s, 5 * s)
+        _fill(p, QColor("#FFD54F"))
+        for dx in (-12, 18):
+            p.drawEllipse(QPointF(cx + dx * s, base - 56 * s), 4 * s, 4 * s)
+        _fill(p, _vgrad(base - 160 * s, base - 110 * s, (0, "#80DEEA"), (1, "#26A69A")))
+        p.drawRoundedRect(QRectF(cx - 60 * s, base - 160 * s, 34 * s, 50 * s), 12 * s, 12 * s)
+        for dx, dy, col in ((-52, -176, "#F06292"), (-36, -184, "#FFD54F"), (-44, -196, "#EF5350")):
+            _fill(p, QColor(col))
+            p.drawEllipse(QPointF(cx + dx * s, base + dy * s), 10 * s, 10 * s)
+        for k, col in enumerate(("#5C6BC0", "#EF5350", "#66BB6A")):
+            _fill(p, QColor(col))
+            p.drawRoundedRect(QRectF(cx + 20 * s + k * 18 * s, base - 160 * s, 15 * s, 50 * s), 2 * s, 2 * s)
+
+
 _DRAW = {"lau_dai": _lau_dai, "rung": _rung, "ao": _ao, "lang": _lang, "cung_dien": _cung_dien,
-         "bien": _bien, "dem": _dem}
+         "bien": _bien, "dem": _dem, "lop_hoc": _lop_hoc, "thanh_pho": _thanh_pho, "cong_vien": _cong_vien,
+         "phong_ngu": _phong_ngu, "phong_khach": _phong_khach}
 
 
 def render(key: str, width: int, height: int, seed: int = 7, clouds: list | None = None) -> QImage:
@@ -685,6 +1454,11 @@ _PARTICLES = {
     "cung_dien": [("bui", _dot("#FFF3E0", 22), 22, 16, 4, -14, 18)],
     "bien": [("lap_lanh", _star, 32, 9, 0, 0, 0)],
     "dem": [("dom_dom", _dot("#E6FF8A", 30), 30, 16, 10, -6, 40)],
+    "lop_hoc": [("bui", _dot("#FFF8E1", 22), 22, 12, 4, -10, 18)],
+    "thanh_pho": [("la", _leaf("#8BC34A"), 30, 5, 30, 44, 50)],
+    "cong_vien": [("canh_hoa", _petal("#F8BBD0"), 28, 8, 26, 42, 40), ("la", _leaf("#8BC34A"), 32, 5, 22, 48, 50)],
+    "phong_ngu": [("bui", _dot("#FFF3E0", 22), 22, 12, 4, -12, 18)],
+    "phong_khach": [("bui", _dot("#FFF3E0", 22), 22, 12, 4, -12, 18)],
 }
 
 
