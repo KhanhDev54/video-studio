@@ -24,6 +24,7 @@ from ..pipeline import Cancelled, render_batch, render_one
 from .. import transcribe
 from ..scenes import check_script, render_scenes
 from ..settings import PresetStore, RenderSettings
+from .. import offline_tts
 from ..voice import VIETNAMESE_VOICES
 
 PRESET_DIR = Path.home() / ".video_studio" / "presets"
@@ -338,7 +339,7 @@ class MainWindow(QMainWindow):
         f = QFormLayout(t)
         self.voice_on = QCheckBox("Dùng giọng đọc")
         self.voice_source = QComboBox()
-        self.voice_source.addItem("Giọng AI (Edge TTS, cần mạng)", "tts")
+        self.voice_source.addItem("Giọng AI (Edge TTS cần mạng, hoặc giọng offline)", "tts")
         self.voice_source.addItem("File thu âm của bạn", "file")
         voice_file_row = QHBoxLayout()
         self.voice_file = QLineEdit()
@@ -367,6 +368,8 @@ class MainWindow(QMainWindow):
         f.addRow("Âm lượng", self.voice_volume)
         f.addRow("Lời thoại", self.voice_text)
         f.addRow(QLabel("Với file thu âm, lời thoại chỉ dùng làm phụ đề (chia đều theo độ dài file)."))
+        f.addRow(QLabel("Giọng \"offline\" chạy trên máy, không cần mạng; lần đầu dùng app tải mô hình khoảng "
+                        f"{offline_tts.VAIS1000.size_mb} MB."))
         self.voice_source.currentIndexChanged.connect(self._update_voice_source)
         tabs.addTab(t, "Voice")
 

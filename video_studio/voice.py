@@ -1,4 +1,5 @@
-"""Tạo giọng đọc bằng Edge TTS (miễn phí, cần mạng) kèm mốc thời gian từng từ."""
+"""Tạo giọng đọc kèm mốc thời gian từng từ: Edge TTS (miễn phí, cần mạng) hoặc giọng offline chạy
+trên máy (xem offline_tts.py)."""
 
 from __future__ import annotations
 
@@ -11,11 +12,13 @@ import threading
 import time
 from pathlib import Path
 
+from . import offline_tts
 from .captions import Cue
 
 VIETNAMESE_VOICES = {
     "vi-VN-HoaiMyNeural": "Hoài My (nữ)",
     "vi-VN-NamMinhNeural": "Nam Minh (nam)",
+    **{key: v.label for key, v in offline_tts.OFFLINE_VOICES.items()},
 }
 
 
@@ -97,6 +100,13 @@ def synthesize(text: str, voice: str, rate: str, out_path: str | Path, retries: 
     cached = _cache_get(key, Path(out_path))
     if cached is not None:
         return cached
+    if offline_tts.is_offline(voice):  # chạy trên máy: không cần thử lại vì lỗi mạng
+        try:
+            words = offline_tts.synthesize(text, voice, rate, Path(out_path), pitch)
+        except offline_tts.OfflineTTSError as e:
+            raise VoiceError(str(e)) from e
+        _cache_put(key, Path(out_path), words)
+        return words
     try:
         import edge_tts  # noqa: F401
     except ImportError as e:

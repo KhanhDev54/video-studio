@@ -36,7 +36,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 MOTIONS = ("zoom_in", "pan_right", "zoom_out", "pan_left")
 NARRATOR_TAGS = {"kể", "dẫn truyện", "người kể", "người dẫn chuyện"}
 LINE_GAP = 0.25  # nghỉ giữa hai câu thoại, giây
-TTS_WORKERS = 4  # số câu tạo giọng cùng lúc (Edge TTS chạy trên mạng, chủ yếu là chờ)
+TTS_WORKERS = 4  # số câu tạo giọng cùng lúc (Edge TTS chạy trên mạng, chủ yếu là chờ; giọng offline tự xếp hàng)
 _IMAGE_TAG = re.compile(r"^\s*\[(.+?)\]\s*$")
 _CHAPTER = re.compile(r"^\s*#\s+(\S.*)$")
 _SPEAKER = re.compile(r"^\s*([^:：]{1,40})\s*[:：]\s*(.*)$")
@@ -702,7 +702,7 @@ def render_scenes(settings: RenderSettings, out_path: str | Path, *, progress: P
     fixed_cues = captions.load_srt(settings.subtitle.srt_file) if settings.subtitle.srt_file.strip() else None
     use_tts = v.enabled and v.source == "tts"
     if v.enabled and not use_tts:
-        raise ValueError("Chế độ hoạt hình hiện chỉ hỗ trợ giọng AI (Edge TTS) hoặc tắt voice.")
+        raise ValueError("Chế độ hoạt hình hiện chỉ hỗ trợ giọng AI (Edge TTS hoặc giọng offline) hoặc tắt voice.")
     ffmpeg, _ = require_ffmpeg()
     fps = settings.output.fps
     out_path = Path(out_path)

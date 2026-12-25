@@ -1,3 +1,4 @@
 PySide6>=6.6
 edge-tts>=7.0
+sherpa-onnx>=1.12.0,<2  # giọng đọc offline (Piper). Bản 2.0.4 không tự chuyển chữ thành âm nên giữ <2
 faster-whisper>=1.0  # tự chép lời làm phụ đề (tuỳ chọn, chạy trên máy)
