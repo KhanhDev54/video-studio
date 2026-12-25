@@ -18,6 +18,11 @@ def test_scene_names():
     assert bg.scene_key("bên giếng") == "ao"
     assert bg.scene_key("TRONG CUNG ĐIỆN") == "cung_dien"
     assert bg.scene_key("sao hoả") is None
+    assert bg.scene_key("Lớp học") == "lop_hoc" and bg.scene_key("trường học") == "lop_hoc"
+    assert bg.scene_key("đường phố") == "thanh_pho" and bg.scene_key("Thành phố") == "thanh_pho"
+    assert bg.scene_key("công viên") == "cong_vien"
+    assert bg.scene_key("phòng ngủ") == "phong_ngu" and bg.scene_key("trong nhà") == "phong_khach"
+    assert len(bg.SCENES) == 12 and "lớp học" in bg.names()
 
 
 @pytest.mark.parametrize("key", list(bg.SCENES))
@@ -78,3 +83,9 @@ def test_ambient_layers_in_filter_graph(tmp_path, monkeypatch):
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert graph.count("overlay=x='") >= 16  # đom đóm bay
     assert cmd.count("-loop") >= 16
+
+
+@pytest.mark.parametrize("key", ["lop_hoc", "thanh_pho", "cong_vien", "phong_ngu", "phong_khach"])
+def test_everyday_scenes_have_moving_layers(key, tmp_path):
+    sprites = bg.ambient(bg.save(key, 360, 640, tmp_path))
+    assert sprites and all(os.path.isfile(s["path"]) for s in sprites)

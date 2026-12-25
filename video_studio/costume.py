@@ -32,7 +32,11 @@ ITEMS = {"mắt ếch": "mat_ech", "ếch": "mat_ech", "vương miện công ch�
          "áo choàng": "ao_choang", "râu": "rau", "tóc dài": "toc_dai", "nơ cổ": "no_co", "nơ": "no",
          "kính": "kinh", "mũ": "mu", "khăn quàng": "khan", "khăn": "khan", "tai nghe": "tai_nghe",
          "mầm lá": "mam_la", "tóc gợn sóng": "toc_xoan", "tóc xoăn": "toc_xoan", "gợn sóng": "toc_xoan",
-         "xoăn": "toc_xoan", "tóc búi": "toc_bui", "búi tóc": "toc_bui", "búi": "toc_bui", "váy xoè": "vay",
+         "xoăn": "toc_xoan",
+         "mũ lưỡi trai": "mu_luoi_trai", "lưỡi trai": "mu_luoi_trai", "mũ tốt nghiệp": "mu_tot_nghiep",
+         "mũ cử nhân": "mu_tot_nghiep", "mũ đầu bếp": "mu_dau_bep", "đầu bếp": "mu_dau_bep",
+         "khăn quàng đỏ": "khan_quang_do", "khăn đỏ": "khan_quang_do", "cà vạt": "ca_vat", "tạp dề": "tap_de",
+         "kính râm": "kinh_ram", "kính đen": "kinh_ram", "kính mát": "kinh_ram", "tóc búi": "toc_bui", "búi tóc": "toc_bui", "búi": "toc_bui", "váy xoè": "vay",
          "váy xòe": "vay", "váy": "vay", "đầm": "vay", "mi cong": "mi_cong", "lông mi": "mi_cong"}
 EYE_WORDS = {"mắt to": "long_lanh", "mắt long lanh": "long_lanh", "long lanh": "long_lanh",
              "mắt nhỏ": "cham", "mắt chấm": "cham", "mắt tròn": "tron"}

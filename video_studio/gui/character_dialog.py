@@ -33,8 +33,8 @@ class CharacterDialog(QDialog):
 
         self.mascot = QComboBox()
         self.mascot.addItem("Tự chọn", "")
-        for key, cfg in cm.MASCOTS.items():
-            self.mascot.addItem(f"Slime {key} ({cm.ACCESSORIES[cfg['accessory']].lower()})", key)
+        for key in cm.MASCOTS:
+            self.mascot.addItem(cm.mascot_label(key), key)
         self.mascot.currentIndexChanged.connect(self._apply_mascot)
         self.mood = QComboBox()
         self.mood.addItem("Bình thường", None)
