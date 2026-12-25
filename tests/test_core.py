@@ -247,3 +247,37 @@ def test_highlight_word_falls_back_to_plain_line_without_word_times():
     s.subtitle.highlight_word = True
     ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [captions.Cue(0, 2, "từ file srt")])
     assert [l for l in ass.splitlines() if ",Sub," in l] == ["Dialogue: 0,0:00:00.00,0:00:02.00,Sub,,0,0,0,,từ file srt"]
+
+
+def test_subtitle_box_uses_opaque_box_style():
+    s = RenderSettings()
+    s.subtitle.box, s.subtitle.box_opacity = True, 60
+    ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [])
+    sub = next(l for l in ass.splitlines() if l.startswith("Style: Sub,"))
+    fields = sub.split(",")
+    assert fields[5] == "&H66000000" and fields[15:18] == ["3", "10", "0"]  # hộp đen mờ 60%, đệm 10 px
+    title = next(l for l in ass.splitlines() if l.startswith("Style: Title,")).split(",")
+    assert title[15] == "1"  # tiêu đề giữ viền chữ
+
+
+def test_subtitle_pop_animates_each_new_line():
+    s = RenderSettings()
+    s.subtitle.pop = True
+    ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [captions.Cue(0, 2, "xin chào")])
+    assert "Sub,,0,0,0,,{\\fscx70\\fscy70\\t(0,130,\\fscx100\\fscy100)}xin chào" in ass
+    s.subtitle.highlight_word = True
+    words = (captions.Cue(0, 1, "xin"), captions.Cue(1, 2, "chào"))
+    ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [captions.Cue(0, 2, "xin chào", words)])
+    subs = [l for l in ass.splitlines() if ",Sub," in l]
+    assert ",,{\\fad(90,0)}{" in subs[0] and "fad" not in subs[1]  # chỉ lúc dòng xuất hiện
+
+
+def test_highlight_with_box_draws_one_box_per_line_under_the_text():
+    s = RenderSettings()
+    s.subtitle.highlight_word = s.subtitle.box = True
+    words = (captions.Cue(0, 1, "xin"), captions.Cue(1, 2, "chào"))
+    ass = captions.build_ass(1080, 1920, 10, s.title, s.subtitle, [captions.Cue(0, 2, "xin chào", words)])
+    subs = [l for l in ass.splitlines() if l.startswith("Dialogue:") and ",Sub" in l]
+    assert subs[0] == "Dialogue: 0,0:00:00.00,0:00:02.00,Sub,,0,0,0,,{\\1a&HFF&}xin chào"
+    assert all(",SubText," in l and "fscx" not in l for l in subs[1:]) and len(subs) == 3
+    assert next(l for l in ass.splitlines() if l.startswith("Style: SubText,")).split(",")[15] == "1"

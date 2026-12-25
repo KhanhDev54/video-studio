@@ -240,10 +240,19 @@ def _bubble_events(width: int, height: int, b: Bubble, font_size: int) -> list[s
             f"\\1c&H2B2BE5&{pop}}}{body}"]
 
 
-def _karaoke_events(c: Cue, end: float, highlight: str) -> list[str]:
+POP = "{\\fscx70\\fscy70\\t(0,130,\\fscx100\\fscy100)}"  # dòng phụ đề mới bật ra từ 70% lên 100%
+FADE_IN = "{\\fad(90,0)}"
+
+
+def _karaoke_events(c: Cue, end: float, highlight: str, pop: bool = False, box: bool = False) -> list[str]:
     """Dòng phụ đề tô màu từ đang đọc (kiểu phụ đề Shorts): mỗi từ một sự kiện, từ đó đổi màu và
     to lên một chút. Từ giữ màu tới khi từ sau bắt đầu, nên khoảng nghỉ giữa hai từ không nhấp nháy.
-    Trước từ đầu tiên thì hiện cả dòng một màu."""
+    Trước từ đầu tiên thì hiện cả dòng một màu.
+
+    `box` (nền mờ sau chữ): libass vẽ một hộp cho mỗi đoạn chữ có thẻ riêng, nên từ được tô sẽ có
+    hộp riêng chồng lên hộp của dòng. Vì vậy hộp được vẽ một lần cho cả dòng (chữ trong suốt, lớp
+    dưới), chữ vẽ ở lớp trên bằng kiểu SubText không có hộp, và từ được tô chỉ đổi màu, không to
+    lên, để chữ nằm gọn trong hộp."""
     words = [w for w in c.words if w.text.strip()]
     texts = [_escape(w.text) for w in words]
     out = []
@@ -255,17 +264,33 @@ def _karaoke_events(c: Cue, end: float, highlight: str) -> list[str]:
         start = max(w.start, c.start)
         if t1 - start < 0.01:
             continue
-        body = " ".join(f"{{\\1c{color}\\fscx112\\fscy112}}{t}{{\\r}}" if k == i else t
+        grow = "" if box else "\\fscx112\\fscy112"
+        body = " ".join(f"{{\\1c{color}{grow}}}{t}{{\\r}}" if k == i else t
                         for k, t in enumerate(texts))
         out.append((start, t1, body))
+    if pop and out:
+        # Dòng tô từ: từ đang đọc đã to lên và "{\\r}" trả cỡ chữ về 100%, nên dòng mới chỉ hiện dần
+        # thay vì phóng to, để các từ không nhảy cỡ trong lúc bật ra.
+        out[0] = (out[0][0], out[0][1], FADE_IN + out[0][2])
+    if box:
+        fade = FADE_IN if pop else ""
+        back = f"Dialogue: 0,{_ts(c.start)},{_ts(min(c.end, end))},Sub,,0,0,0,,{fade}{{\\1a&HFF&}}{' '.join(texts)}"
+        return [back] + [f"Dialogue: 1,{_ts(a)},{_ts(min(b, end))},SubText,,0,0,0,,{body}"
+                         for a, b, body in out if a < end]
     return [f"Dialogue: 0,{_ts(a)},{_ts(min(b, end))},Sub,,0,0,0,,{body}" for a, b, body in out if a < end]
 
 
 def build_ass(width: int, height: int, duration: float, title: TitleSettings,
               subtitle: SubtitleSettings, cues: list[Cue], bubbles: list[Bubble] = ()) -> str:
-    def style(name, s, align):
+    def style(name, s, align, box=None):
+        outline_color, border, outline, shadow = _ass_color(s.outline_color), 1, s.outline, 1
+        if getattr(s, "box", False) if box is None else box:
+            # Nền mờ sau chữ (BorderStyle 3): libass vẽ hộp màu OutlineColour, "Outline" là phần đệm.
+            # Đọc rõ cả khi phụ đề nằm đè lên nhân vật hay cảnh nhiều màu.
+            alpha = round(255 * (100 - max(0, min(100, s.box_opacity))) / 100)
+            outline_color, border, outline, shadow = f"&H{alpha:02X}000000", 3, max(6, s.font_size // 6), 0
         return (f"Style: {name},{s.font},{s.font_size},{_ass_color(s.color)},&H000000FF,"
-                f"{_ass_color(s.outline_color)},&H64000000,-1,0,0,0,100,100,0,0,1,{s.outline},1,"
+                f"{outline_color},&H64000000,-1,0,0,0,100,100,0,0,{border},{outline},{shadow},"
                 f"{align},60,60,{s.margin_v},1")
 
     lines = [
@@ -281,6 +306,7 @@ def build_ass(width: int, height: int, duration: float, title: TitleSettings,
         "Alignment, MarginL, MarginR, MarginV, Encoding",
         style("Title", title, 8),  # 8 = giữa phía trên
         style("Sub", subtitle, 2),  # 2 = giữa phía dưới
+        style("SubText", subtitle, 2, box=False),  # chữ không hộp, vẽ trên hộp của dòng (tô từ + nền mờ)
         f"Style: Bubble,{subtitle.font},{subtitle.font_size},&H00222222,&H000000FF,&H00222222,&H00000000,"
         "-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1",
         "",
@@ -294,9 +320,10 @@ def build_ass(width: int, height: int, duration: float, title: TitleSettings,
             if not (c.text.strip() and c.start < duration):
                 continue
             if subtitle.highlight_word and any(w.text.strip() for w in c.words):
-                lines += _karaoke_events(c, duration, subtitle.highlight_color)
+                lines += _karaoke_events(c, duration, subtitle.highlight_color, subtitle.pop, subtitle.box)
             else:
-                lines.append(f"Dialogue: 0,{_ts(c.start)},{_ts(min(c.end, duration))},Sub,,0,0,0,,{_escape(c.text)}")
+                body = (POP if subtitle.pop else "") + _escape(c.text)
+                lines.append(f"Dialogue: 0,{_ts(c.start)},{_ts(min(c.end, duration))},Sub,,0,0,0,,{body}")
     for b in bubbles:
         if b.text.strip() and b.start < duration:
             lines += _bubble_events(width, height, Bubble(b.start, min(b.end, duration), b.text),

@@ -6,7 +6,7 @@ App desktop (Python + PySide6 + FFmpeg) dựng video ngắn giới thiệu sản
 
 - Nhập nhiều video hoặc cả thư mục.
 - Cắt ghép tự động: chọn đoạn dài ngẫu nhiên trong khoảng min/max, xáo trộn thứ tự, ghép thành video 9:16, 16:9 hoặc 1:1 (cắt lấp đầy khung hoặc thêm viền).
-- Tiêu đề sản phẩm và phụ đề tiếng Việt (vẽ bằng libass, chỉnh font, cỡ chữ, màu, vị trí); bật **Tô màu từ đang đọc** (tab Chữ & Phụ đề) thì từ đang được đọc đổi màu và to lên một chút như phụ đề Shorts. Cần mốc thời gian từng từ nên dùng được với Edge TTS, giọng offline và Whisper; phụ đề từ file `.srt` đã sửa hiện bình thường. Đổi khung hình thì lề tiêu đề và phụ đề tự đổi theo (khung ngang: phụ đề sát đáy; khung dọc: chừa chỗ cho nút của Shorts), trừ khi bạn đã tự chỉnh lề; bản Shorts xuất kèm bản 16:9 cũng dùng lề khung dọc. Vế câu dài được chia thành các dòng phụ đề dài gần bằng nhau, không còn một từ đứng lẻ.
+- Tiêu đề sản phẩm và phụ đề tiếng Việt (vẽ bằng libass, chỉnh font, cỡ chữ, màu, vị trí); bật **Tô màu từ đang đọc** (tab Chữ & Phụ đề) thì từ đang được đọc đổi màu và to lên một chút như phụ đề Shorts. Cần mốc thời gian từng từ nên dùng được với Edge TTS, giọng offline và Whisper; phụ đề từ file `.srt` đã sửa hiện bình thường. Bật **Nền mờ sau chữ** để có hộp tối mờ sau mỗi dòng phụ đề (chỉnh độ đậm), đọc rõ cả khi chữ nằm đè lên nhân vật ở khung dọc hay cảnh nhiều màu; bật **Dòng mới bật ra** để mỗi dòng phụ đề mới phóng nhanh từ nhỏ lên (khi đang tô từ thì dòng mới hiện dần). Đổi khung hình thì lề tiêu đề và phụ đề tự đổi theo (khung ngang: phụ đề sát đáy; khung dọc: chừa chỗ cho nút của Shorts), trừ khi bạn đã tự chỉnh lề; bản Shorts xuất kèm bản 16:9 cũng dùng lề khung dọc. Vế câu dài được chia thành các dòng phụ đề dài gần bằng nhau, không còn một từ đứng lẻ.
 - Giọng đọc AI bằng Edge TTS (Hoài My, Nam Minh). Phụ đề lấy mốc thời gian từng từ của giọng đọc, độ dài video bám theo lời đọc. Lỗi mạng được thử lại và báo rõ ràng.
 - **Giọng đọc offline** (không cần mạng), chạy trên máy bằng mô hình Piper qua sherpa-onnx. Có 9 giọng: **Ngọc Lan, Minh Anh, Thu Hà** (nữ miền Bắc), **Yến Nhi** (nữ miền Nam), **Quang Huy** (nam miền Bắc) và "Quang Huy giọng trầm"; **Mai** (nữ) cùng hai biến thể "Mai giọng trẻ con", "Mai giọng trầm". Các biến thể là giọng gốc đổi cao độ. Chọn ở tab Voice, trong cửa sổ Tạo nhân vật (bấm **Nghe thử** để nghe trước), trong `nhanvat.json` (vd. `"voice": "vi-VN-QuangHuyOffline"`; tên đầy đủ trong `video_studio/offline_tts.py`) hoặc khi hoá trang (`giọng nam offline`, `giọng nữ offline`, `giọng miền nam offline`, `giọng ông già offline`, `giọng trẻ con offline`, `giọng trầm offline`, `giọng offline`). `rate` và `pitch` dùng như với Edge TTS. Lần đầu dùng, app tải mô hình về `~/.video_studio/piper` (thanh tiến độ và nút Nghe thử hiện số MB đã tải; bấm Dừng thì huỷ tải, không để lại file dở): bộ 5 giọng khoảng 85 MB từ HuggingFace (CakeByVPBank, giấy phép MIT theo model card; model card ghi dữ liệu huấn luyện là giọng tổng hợp từ mô hình nhân bản giọng, không nói giọng gốc của ai), giọng Mai khoảng 67 MB từ GitHub (dữ liệu VAIS-1000, CC BY 4.0 theo model card). Nên tự kiểm tra lại giấy phép và ghi nguồn khi đăng video. Muốn cài cho máy không có mạng thì chép thư mục `~/.video_studio/piper` của một máy đã tải sang thư mục `piper` cạnh app. Mốc thời gian từng từ: chính xác ở dấu câu, các từ trong một vế chia theo độ dài chữ. Hai mô hình Piper tiếng Việt khác (vivos, 25hours) được huấn luyện không có dấu thanh nên đọc sai nhiều từ, vivos còn chỉ cho dùng phi thương mại, nên không đưa vào.
 - Hoặc dùng file giọng tự thu (mp3, m4a, wav): độ dài video theo file, phụ đề chia đều lời thoại theo thời gian.
@@ -66,6 +66,17 @@ Các cảnh cách nhau bởi một dòng trống. Dòng đầu của cảnh có 
 Ngày xửa ngày xưa, có một chú mèo lười.
 
 Một hôm, chú quyết định đi câu cá.
+```
+
+### Ngừng giữa các câu
+
+Dòng `[ngừng: 1s]` (hoặc `[ngừng: 1,5 giây]`, `[nghỉ 2]`, `[pause: 1s]`) giữa hai câu thêm một khoảng lặng sau câu phía trên, ví dụ để chờ phản ứng hay tạo hồi hộp. Tối đa 10 giây mỗi dòng. Dòng ngừng đứng đầu cảnh thì bị bỏ qua, vì cuối cảnh trước đã có khoảng nghỉ (chỉnh ở tab Hoạt hình). Câu không có tên người nói đứng sau dòng ngừng là câu mới của người vừa nói.
+
+```text
+[nền: bên ao]
+Kể: Chú ếch lặn xuống giếng sâu.
+[ngừng: 1.5s]
+Kể: Một lúc lâu sau, chú ngoi lên với quả bóng vàng!
 ```
 
 ### Hội thoại
