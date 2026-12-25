@@ -190,8 +190,8 @@ def finish_video(ffmpeg: str, work: Path, parts: list[Path], duration: float, cu
     b = settings.brand
     if b.logo.strip() and b.watermark:
         n_in = _input_count(inputs)
-        inputs += ["-f", "image2", "-pattern_type", "none", "-i", str(Path(b.logo).resolve())]
-        video.append(branding.watermark_filter(settings, n_in))
+        inputs += branding.watermark_input(settings, duration)
+        video.append(branding.watermark_filter(settings, n_in, duration))
         video.append("[wm]subtitles=captions.ass[vs]")
     else:
         video.append("[main]subtitles=captions.ass[vs]")
