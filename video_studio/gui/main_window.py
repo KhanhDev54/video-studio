@@ -958,6 +958,9 @@ class MainWindow(QMainWindow):
                 self, "Thay kịch bản", "Thay kịch bản đang có bằng kịch bản vừa viết?") != QMessageBox.Yes:
             return
         self.scene_script.setPlainText(dlg.script())
+        if dlg.title() and not self.thumb_text.text().strip() and not self.title_text.text().strip():
+            # không có thì ảnh bìa lấy câu đầu kịch bản ("Ngày xửa ngày xưa, ở bên ao...") làm chữ
+            self.thumb_text.setText(dlg.title())
 
     def _make_character(self):
         from .character_dialog import CharacterDialog

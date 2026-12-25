@@ -137,3 +137,20 @@ def test_offline_voices():
     assert costume.warnings(cast) == []
     assert sw.offline_voice("mèo cam") == "mèo cam, giọng nữ offline"
     assert sw.offline_voice("thỏ trắng, giọng cao") == "thỏ trắng, giọng trẻ con offline"
+
+
+def test_more_animals_and_proper_names_become_characters():
+    from video_studio import costume
+
+    def cast(idea):
+        names = [c.name for c in costume.split_script(sw.write_script(idea, 30).script)[0]]
+        return names
+
+    assert cast("một chú cá voi lạc mẹ ngoài biển")[0] == "Cá voi"
+    assert cast("chú voi và con khỉ đi học") == ["Voi", "Khỉ"]
+    assert cast("Lan và Minh làm bánh trong bếp") == ["Lan", "Minh"]
+    assert cast("Lan đi chơi với bà ngoại") == ["Lan", "Bà"]
+    assert cast("Mèo và Chó đi câu cá") == ["Mèo", "Chó"]  # "câu cá" không thành nhân vật Cá
+    assert "Đi" not in cast("Đi câu cá với Tí")
+    assert "[nền: bờ biển]" in sw.write_script("Bé Na học bơi với cá heo", 30).script
+    assert "[nền: phòng khách]" in sw.write_script("Lan và Minh làm bánh trong bếp", 30).script

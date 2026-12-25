@@ -258,8 +258,8 @@ _PLACE_HINTS = (
     (("di ngu", "giuong", "ac mong", "giac mo"), "phong_ngu"),
     (("cong vien", "xich du", "tha dieu", "cau truot"), "cong_vien"),
     (("thanh pho", "sieu thi", "xe buyt", "duong pho"), "thanh_pho"),
-    (("xem tivi", "phong khach", "o nha", "sinh nhat"), "phong_khach"),
-    (("bien", "song", "tam", "cat", "thuyen", "ca map"), "bien"),
+    (("xem tivi", "phong khach", "o nha", "sinh nhat", "bep", "nau an", "lam banh"), "phong_khach"),
+    (("bien", "song", "tam", "cat", "thuyen", "ca map", "ca voi", "ca heo"), "bien"),
     (("cau ca", "boi", "ao", "ho", "gieng", "ech", "vit"), "ao"),
     (("dem", "trang", "sao", "ngu", "ma", "dom dom"), "dem"),
     (("cong chua", "hoang tu", "vua", "hoang hau"), "cung_dien"),
@@ -274,7 +274,36 @@ _SPECIES = {"meo": ("Mèo", "mèo cam, nơ đỏ"), "cho": ("Chó", "chó nâu, 
             "quai vat": ("Quái vật", "quái vật tím, giọng trầm"), "cong chua": ("Công chúa",
             "slime hồng, tóc vàng gợn sóng, váy tím, vương miện công chúa, mi cong, mắt to"),
             "hoang tu": ("Hoàng tử", "slime xanh dương, vương miện, áo choàng, giọng nam"),
-            "phu thuy": ("Phù thuỷ", "slime tím, mũ phù thuỷ, áo choàng, giọng bà già")}
+            "phu thuy": ("Phù thuỷ", "slime tím, mũ phù thuỷ, áo choàng, giọng bà già"),
+            # Con vật và nhân vật hay gặp trong truyện thiếu nhi mà app chưa có loài riêng: dựng bằng
+            # loài gần nhất. Từ một tiếng dễ trùng nghĩa ("voi" = với, "khỉ" = khi, "gà" = ga, "hổ" = hồ,
+            # "cáo" = cao, "ong" = ông, "rồng" = rộng) chỉ nhận khi đi sau "con"/"chú" hoặc ghép đôi.
+            "ca voi": ("Cá voi", "slime xanh dương, mắt to, giọng trầm"),
+            "ca heo": ("Cá heo", "slime xanh ngọc, mắt to, giọng cao"),
+            "ca vang": ("Cá vàng", "slime cam, mắt to, giọng trẻ con"),
+            "ca map": ("Cá mập", "slime xám, mắt nhỏ, giọng trầm"),
+            "con voi": ("Voi", "slime xám, mắt nhỏ, giọng trầm"), "chu voi": ("Voi", "slime xám, mắt nhỏ, giọng trầm"),
+            "heo": ("Heo", "slime hồng, mắt tròn"), "con lon": ("Heo", "slime hồng, mắt tròn"),
+            "chu lon": ("Heo", "slime hồng, mắt tròn"),
+            "con ga": ("Gà", "slime vàng, giọng cao"), "chu ga": ("Gà", "slime vàng, giọng cao"),
+            "ga con": ("Gà", "slime vàng, giọng trẻ con"), "vit": ("Vịt", "slime vàng, mắt tròn, giọng cao"),
+            "con khi": ("Khỉ", "gấu nâu, mắt to, giọng cao"), "chu khi": ("Khỉ", "gấu nâu, mắt to, giọng cao"),
+            "con ho": ("Hổ", "mèo cam, giọng trầm"), "chu ho": ("Hổ", "mèo cam, giọng trầm"),
+            "su tu": ("Sư tử", "gấu vàng, giọng trầm"),
+            "con cao": ("Cáo", "chó cam, giọng trầm"), "chu cao": ("Cáo", "chó cam, giọng trầm"),
+            "chuot": ("Chuột", "slime xám, mắt to, giọng cao"), "nhim": ("Nhím", "slime nâu, mắt nhỏ"),
+            "soc": ("Sóc", "thỏ nâu, mắt to, giọng cao"),
+            "con ong": ("Ong", "slime vàng, mắt to, giọng cao"), "chu ong": ("Ong", "slime vàng, mắt to, giọng cao"),
+            "buom": ("Bướm", "slime tím, mi cong, giọng nữ"), "chim": ("Chim", "slime xanh dương, giọng cao"),
+            "con rong": ("Rồng", "quái vật xanh lá, giọng trầm"), "chu rong": ("Rồng", "quái vật xanh lá, giọng trầm"),
+            "khung long": ("Khủng long", "quái vật xanh lá, giọng trầm"),
+            "robot": ("Robot", "slime xám, kính, giọng nam"), "ro bot": ("Robot", "slime xám, kính, giọng nam"),
+            "co giao": ("Cô giáo", "slime hồng, kính, tóc búi, giọng nữ"),
+            "thay giao": ("Thầy giáo", "gấu nâu, kính, cà vạt, giọng nam"),
+            "hoc sinh": ("Học sinh", "slime xanh dương, mũ lưỡi trai, khăn quàng đỏ, giọng trẻ con"),
+            "ba ngoai": ("Bà", "slime tím, tóc búi, kính, giọng bà già"), "ba noi": ("Bà", "slime tím, tóc búi, kính, giọng bà già"),
+            "ong ngoai": ("Ông", "slime xám, râu, kính, giọng ông già"), "ong noi": ("Ông", "slime xám, râu, kính, giọng ông già"),
+            "dau bep": ("Đầu bếp", "slime trắng, mũ đầu bếp, tạp dề, giọng nam")}
 _MASCOTS = {"Mầm": "slime xanh lá, mầm lá, mắt tròn, giọng trẻ con",
             "Bíp": "slime xanh dương, tai nghe, mắt to, giọng nam",
             "Dâu": "slime hồng, nơ, mắt to, giọng trẻ con", "Vương": "slime tím, vương miện, giọng nam",
@@ -282,6 +311,10 @@ _MASCOTS = {"Mầm": "slime xanh lá, mầm lá, mắt tròn, giọng trẻ con"
 _FILLER = {"va", "cung", "voi", "chu", "co", "ban", "be", "con", "mot", "hai", "ba", "cac", "nhung", "chuyen",
            "ve", "truyen", "ke", "video", "hoat", "hinh", "phim", "kich", "anh", "chi", "em"}
 _CALL = {"ban", "chu", "co", "be", "anh", "chi", "em", "cau"}
+_JOIN = {"va", "voi", "cung"}
+# Chữ viết hoa đầu ý tưởng nhưng không phải tên người: động từ, từ chỉ nơi chốn, thời gian
+_NOT_NAMES = {"di", "hoc", "choi", "lam", "an", "ngu", "tap", "giup", "tim", "xay", "ve", "hat", "nau",
+              "o", "tai", "trong", "ngay", "hom", "mua", "khi", "luc", "cuoc", "ngoi", "nha", "chuyen"}
 _COLORS = ("xanh dương", "hồng", "cam", "vàng", "tím", "xanh ngọc", "đỏ", "xanh lá")
 
 
@@ -412,6 +445,12 @@ def _characters(idea: str) -> tuple[dict[str, str], str]:
         if i > 0 and plains[i - 1] in _CALL and w[0].isupper() and p not in _FILLER:
             cast.setdefault(w, f"slime {rng_color(w)}")
             used[i] = used[i - 1] = True
+        # "Lan và Minh", "Tí với Tèo", "Lan đi chơi...": tên riêng viết hoa đứng cạnh "và/với/cùng"
+        # hoặc ở đầu ý tưởng (trừ khi là động từ viết hoa đầu câu như "Đi câu cá")
+        elif (w[0].isupper() and p not in _FILLER and p not in _NOT_NAMES and len(cast) < 3
+              and (i == 0 or plains[i - 1] in _JOIN or (i + 1 < len(words) and plains[i + 1] in _JOIN))):
+            cast.setdefault(w, f"slime {rng_color(w)}")
+            used[i] = True
         i += 1
     rest = [w for w, u, p in zip(words, used, plains) if not u and p not in _FILLER]
     return cast, " ".join(rest).strip()
